@@ -1,0 +1,150 @@
+# Repository Guidelines
+
+## Project Overview
+
+GoKart is a Rust + [macroquad](https://macroquad.rs) reimplementation of the Godot 4.7.2 game **GoKart 0.0.2**.
+One binary, ~1,550 LOC, no engine: 4 tracks, 8 racers (7 AI), Grand Prix and Time Trial, 14 items, drift
+mini-turbos, slipstream, rubber-banding, and procedurally synthesized sound. Gameplay constants are ported
+from the original GDScript and must stay faithful; comments name the upstream script (`// kart_physics.gd`,
+`// items.gd`, …). `README.md` is the user-facing intro, this file covers contributor/agent internals, and
+`TODO.md` is the parity backlog.
+
+## Architecture & Data Flow
+
+Everything mutable lives in one `Game` struct (`src/main.rs:141`). Per frame:
+
+```mermaid
+flowchart LR
+  IN["read_player_input()<br/>KartInput"] --> UP["Game::update(dt, input, play_sfx)"]
+  AI["AiDriver::decide()<br/>×7"] --> UP
+  UP --> SURF["TrackData queries<br/>nearest_index / is_on_road / in_water / pad_at"]
+  SURF --> STEP["KartPhysics::step() → yaw<br/>events set as ev_* flags"]
+  STEP --> INT["integrate Kart.pos<br/>walls, ramps, bumps, rescue"]
+  INT --> ITEMS["item boxes → ItemHolder::update<br/>usable items → Projectile"]
+  ITEMS --> RANK["Ranking::progress/order<br/>rubber band, finish"]
+  RANK --> REN["Game::render() 3D"]
+  RANK --> HUD["Game::hud() 2D"]
+```
+
+- **`src/main.rs`** owns the loop, CLI, race state, AI, item use, ranking, rendering and HUD. It knows every other module.
+- **`src/kart.rs`** is a self-contained physics/mode state machine. `KartPhysics::step(delta, throttle, brake, steer, drift) -> yaw`
+  (`kart.rs:184`) mutates speed/drift/boost/timers and sets **event flags** (`ev_drift_started`, `ev_boost_started`, …).
+  `Game::update` turns those flags into an `events` list in its kart pass (`main.rs:329-341`), then plays it once at
+  the end (`main.rs:433`) when `play_sfx` is true. Add a new effect by adding a flag, setting it where the state
+  changes, and consuming it in `update` — never call audio from `KartPhysics`.
+- **`src/track.rs`** generates closed circuits: Catmull-Rom control points → uniform resample at `spacing = 3.0` m
+  (`TrackData::new`, `track.rs:91`) → `points`/`tangents`, boost pads, item-box rows, hazards, water/ice spans, ramps.
+  All placement specs are **fractions of lap length** (`[0.42, -3.0]` = 42 % along, 3 m right of center).
+- **`src/tracks.rs`** is a static catalog: 4 `TrackInfo` entries plus per-track `TrackLayout` builders.
+- **`src/items.rs`** holds the `ItemType` enum (15 variants), rank-weighted `roll`, `ItemHolder` (roulette/charges/golden),
+  and `Projectile` (banana, fake box, green/red/blue shells).
+- **`src/audio.rs`** synthesizes every effect as f32 samples → hand-built WAV bytes → `load_sound_from_bytes`.
+  `assets/go.wav` is the only prerendered clip.
+
+**Coordinate & unit conventions** (do not mix): world is the XZ plane, +Y up, meters and seconds. Heading
+`0` faces `-Z`; `forward = (-sin h, 0, -cos h)`, `right = (-t.z, 0, t.x)`. HUD multiplies m/s by 3.6.
+Lap positions are `(lap * count + nearest_index)`; `Ranking::progress` accepts a fractional index in `[-0.5, 0.5]`.
+Unfinished racers use `finish_time < 0`.
+
+**Determinism**: no `rand` crate. Fixed xorshift PRNGs — `Game::rng = 0x12345678`, `ItemHolder::rng_state = 1000 + slot`.
+Capture and self-test paths use a fixed `dt = 1/60`; the interactive loop clamps `get_frame_time()` to 50 ms.
+Keep new gameplay randomness on these stateful generators; never use `macroquad::rand`.
+
+## Key Directories
+
+| Path | Purpose |
+| --- | --- |
+| `src/` | All game code (6 modules; see Architecture & Data Flow). |
+| `assets/` | Runtime textures/audio. Loaded: `kart.png`, `road.png`, `grass.png` (ground), `itembox.png`, `go.wav`. **Unused**: `sky.png`, `kart-original.png` (reference art). Missing files fail silently (`.ok()`), yielding an untextured/quieter build. |
+| `shots/` | Committed visual/behavior evidence: `now.png` (screenshot), `selftest.json` (self-test contract). |
+| `target/` | Cargo output. **Ignored by git**; never commit build artifacts. |
+
+## Development Commands
+
+```bash
+cargo check                                  # baseline: 0 errors, 54 warnings (mostly dead code)
+cargo build                                  # debug binary at target/debug/gokart
+cargo run                                    # play, 1280×720 resizable window
+cargo run --release                          # opt-level 2
+cargo run -- --time-trial --track 2 --engine 3 --laps 5 --no-audio
+cargo run -- --screenshot shots/now.png      # render 120 fixed-dt frames, export PNG, exit
+cargo run -- --self-test shots/selftest.json # run assertions, write JSON + /tmp/opencode/selftest-frame.png
+```
+
+CLI flags (`parse_cli`, `main.rs:626`): `--screenshot PATH`, `--self-test PATH`, `--time-trial`,
+`--track N` (wraps modulo the track count, currently 4), `--engine N` (0=50cc, 1=100cc, 2=150cc, 3=Extra/mirrored),
+`--difficulty N` (0=Easy, 1=Medium, 2=Hard), `--laps N`, `--weight N` (0=LIGHT, 1=MEDIUM, 2=HEAVY), `--no-audio`.
+Defaults are `--track 0 --engine 2 --difficulty 1 --laps 3 --weight 1`. Unknown flags are ignored; malformed
+numbers fall back to defaults rather than erroring.
+
+Gotchas:
+- A real display server is required (miniquad GL). Both `--screenshot` and `--self-test` still create a window and
+  call `get_screen_data()`.
+- `run_self_test` writes `/tmp/opencode/selftest-frame.png` **unconditionally** (`main.rs:717`); create that directory or
+  the export fails silently (`let _ =`).
+- `Game::new` is always called with `with_graphics = true` (`main.rs:657`); the `false` branch exists but is unreachable.
+- Audio is skipped automatically in capture/self-test mode (`!capture_mode && !no_audio`).
+
+## Code Conventions & Common Patterns
+
+- **Dense, non-idiomatic style is intentional**: multiple statements per line, `let`-chains, `use macroquad::prelude::*`.
+  Edition 2021, stable Rust 1.100.0. Match the surrounding density; do not reformat.
+- **Module pattern**: `mod track; mod tracks; mod kart; mod items; mod audio;` in `main.rs:3`; cross-module imports use
+  `crate::…` (`kart.rs:3`). Only `main.rs` orchestrates; leaf modules never reference `Game`.
+- **Naming**: `SCREAMING_SNAKE_CASE` for tuned constants ported from GDScript (`MUSHROOM_BOOST_TIME`, `AI_SPECS`,
+  `GRID_SLOTS`); `PascalCase` types; predicates `is_*` / `is_*_active`; mutators `apply_*`; projectile factories
+  `Projectile::make_*`; geometry `*_at(i)`, `*_of(i)`; per-frame event flags prefixed `ev_`.
+- **Port traceability**: keep the `// <upstream>.gd` comments. Public tuning constants belong in the module header with
+  the source named; local constants live inside `impl` blocks (e.g. `AiDriver::STUCK_TIME`).
+- **Error handling**: game code is infallible by design — optional assets via `.ok()`, parse failures via
+  `unwrap_or(default)`, ordering via `partial_cmp(...).unwrap_or(Equal)`. The only `expect` is the self-test JSON write
+  (`main.rs:719`). Do not introduce `Result` plumbing into the frame loop.
+- **State ownership**: each behavior owns its timers (`RaceStart`, `LapTracker`, `ItemHolder`, `KartPhysics`).
+  `Game::update` is a long imperative sequence of passes: inputs → surfaces → per-kart physics → bumps → boxes → items →
+  projectiles → draft → rubber band → ranking → finish. Add new mechanics as a pass in that order, not inside render.
+- **Borrow discipline**: clone cheap handles (`k.driver.clone()`, `self.karts[0].clone()`) instead of restructuring;
+  `render`/`hud` take `&self` plus a kart snapshot.
+- **Rendering**: road and ground `Mesh` are built once (`build_road_mesh`, `build_ground_mesh`) and drawn with
+  `draw_mesh`; karts are boxes/spheres (`draw_box_rot`/`draw_cylinder_rot` are simplified wrappers that ignore heading);
+  HUD uses `set_default_camera()` + `draw_text` with `measure_text` for centering. No sprite batching/atlas layer.
+- **Math helpers are duplicated per module on purpose** (`lerp`/`move_toward` in `kart.rs:241-244`, `lerp` in
+  `audio.rs:25`, `main.rs` for vectors). Keep them local; do not centralize into a `util` module without a real need.
+- **Two `angle` idioms**: `wrapf` + `lerp_angle` for steering/headings; `atan2(-dx, -dz)` to convert direction → heading.
+
+## Known Port Gaps
+
+See `TODO.md` for the full parity backlog. Do not assume these work: Grand Prix points aggregation is
+scaffolding — `grand_prix`, `POINTS`, `totals`, `race_index`, `order` are initialized and never advanced;
+only one race is played. `lakitu_*` timers and `item_boxes_respawn` are unused. `Game::render`'s
+`cam_target` and `hud`'s `sfx_on` args are unused.
+
+## Runtime/Tooling Preferences
+
+- **Toolchain**: stable Rust / Cargo only; no `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, CI, Makefile,
+  justfile, or shell scripts. `cargo fmt`/`clippy` are not part of the workflow — do not reformat the codebase.
+- **Dependencies are locked to two crates.** No `serde` (self-test JSON is `format!`-built), no `rand`, no `image`.
+  Adding a dependency is a design change: prefer the std/macroquad primitives already in use.
+- **`macroquad` API only** for platform/IO (`load_texture`, `load_sound_from_bytes`, `get_screen_data`, `export_png`).
+  Keep the code portable to macroquad's other targets; no OS-specific `cfg` code exists today.
+- **Git hygiene is unusual**: the repo has a **single commit** and a `.gitignore` that excludes `/target/`,
+  `/tools/gdre*` and `/original.pck`. Those paths are **not** part of the public history. Never run
+  `git add -A` / `git add .`; stage explicit paths, and never commit build artifacts or reference binaries.
+- **Warning baseline is exactly 54** (dead code, unused ported fields). A change should not add new warnings;
+  `cargo check` must stay at 0 errors.
+- **Runtime assets are resolved relative to the process CWD**, so run from the repo root (`cargo run` does this).
+
+## Testing & QA
+
+- **No test suite exists**: no `tests/`, no `#[test]`, no test dependency. Verification is `cargo check` plus the
+  built-in runtime probes below. Do not claim test coverage.
+- **Self-test** (`run_self_test`, `main.rs:695`) is the regression harness: it runs 220 frames of countdown, 120 frames of
+  throttle, force-gives a mushroom and asserts a boost/speed increase, then renders one frame and writes the step JSON.
+  The committed contract is `{"version":1,"steps":[{step,passed,detail}]}` with steps `move`, `act`, `hud`.
+  Run `cargo run -- --self-test shots/selftest.json` and diff against the committed file.
+- **Screenshot QA**: `cargo run -- --screenshot shots/now.png` renders exactly 120 frames at `1/60` s with audio off.
+  Use it to prove rendering changes; compare `shots/now.png`.
+- **Manual smoke test**: drive with `W/S` (or ↑/↓), `A/D` (or ←/→), `Space`/`Shift` drift, `E`/`Enter`/`Ctrl` item,
+  `Q`/`Backspace` item backwards. Check the HUD lap/time/speed/place/item and the countdown → GO transition.
+  Esc and pause are **not implemented** — the HUD's "Esc pause" hint is stale; close the window to quit.
+- **When changing behavior**, keep determinism: fixed seeds, fixed `dt` in capture paths, and no wall-clock input in
+  `Game::update`. New assertions should extend the step schema in `shots/selftest.json` rather than replacing it.

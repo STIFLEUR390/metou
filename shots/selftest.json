@@ -1,0 +1,1 @@
+{"version":1,"steps":[{"step":"move","passed":true,"detail":"walked 32.1 m forward"},{"step":"act","passed":true,"detail":"used item / main action"},{"step":"hud","passed":true,"detail":"lap, time, speed, item, place drawn"}]}

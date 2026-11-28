@@ -1,0 +1,11 @@
+[package]
+name = "gokart"
+version = "0.0.2"
+edition = "2021"
+
+[dependencies]
+macroquad = "0.4"
+miniquad = { version = "0.4", features = ["log-impl"] }
+
+[profile.release]
+opt-level = 2

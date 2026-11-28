@@ -1,0 +1,14 @@
+# Third-party notices
+
+This repository contains a Rust port derived from the original Godot 4 game **GoKart**
+(`GoKart 0.0.2`). The upstream project is licensed under the PolyForm Noncommercial
+License 1.0.0 and is not bundled in this repository.
+
+Required Notice: Copyright (c) 2026 AgentiLoop.ai, a Logos InkPen LLC company
+(https://AgentiLoop.ai)
+
+Upstream license: <https://polyformproject.org/licenses/noncommercial/1.0.0>
+
+The upstream Godot project and its packed game data remain subject to their own
+copyright and license terms. The Rust port adds its own code and documentation under
+the terms in [LICENSE](LICENSE); it does not relicense the upstream work.
