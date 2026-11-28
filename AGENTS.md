@@ -127,9 +127,9 @@ only one race is played. `lakitu_*` timers and `item_boxes_respawn` are unused. 
   Adding a dependency is a design change: prefer the std/macroquad primitives already in use.
 - **`macroquad` API only** for platform/IO (`load_texture`, `load_sound_from_bytes`, `get_screen_data`, `export_png`).
   Keep the code portable to macroquad's other targets; no OS-specific `cfg` code exists today.
-- **Git hygiene is unusual**: the repo has a **single commit** and a `.gitignore` that excludes `/target/`,
-  `/tools/gdre*` and `/original.pck`. Those paths are **not** part of the public history. Never run
-  `git add -A` / `git add .`; stage explicit paths, and never commit build artifacts or reference binaries.
+- **Git hygiene**: the public history contains source, assets, `shots/` and docs only. `.gitignore` excludes
+  `/target/`, `/tools/gdre*` and `/original.pck`. Never run `git add -A` / `git add .`; stage explicit paths,
+  and never commit build artifacts or reference binaries.
 - **Warning baseline is exactly 54** (dead code, unused ported fields). A change should not add new warnings;
   `cargo check` must stay at 0 errors.
 - **Runtime assets are resolved relative to the process CWD**, so run from the repo root (`cargo run` does this).

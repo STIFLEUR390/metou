@@ -88,6 +88,9 @@ Mechanics and rules can be studied, but do not copy names, artwork, logos, sound
 layouts from Nintendo or Vector Unit. Metou should use original names, models and UI. Verify the
 legal position for the target markets before a commercial release.
 
+The BBR wiki aggregates the series; check which power-ups are actually present in BBR1 before
+committing to a specific one.
+
 ## Sources consulted
 
 - Beach Buggy Racing Wiki, *Powerups*: 27 power-ups, 8 available by default, acquired from pink
