@@ -142,6 +142,38 @@ only one race is played. `lakitu_*` timers and `item_boxes_respawn` are unused. 
   must stay at 0 errors.
 - **Runtime assets are resolved relative to the process CWD**, so run from the repo root (`cargo run` does this).
 
+## Task Tracking (Kaneo)
+
+Work is tracked in the self-hosted Kaneo MCP (`tools.kaneo.*`).
+
+- Workspace: **Aplix** — `GAiYlKA3Nr2yEh3Ea40IY0f0tvK4rjQ0`
+- Project: **Metou** — `svcichvnqjeublkbbudhmosd` (slug `MET`)
+- Columns: `to-do`, `in-progress`, `in-review`, `done`
+- Epics: `M0`–`M15`. Create a task with `create_task`, then attach it to its epic with
+  `create_task_relation({ relationType: "subtask" })`. Do not duplicate an existing ticket;
+  search/list first.
+- Keep statuses current: move a ticket to `in-progress` when starting, `in-review` when code is
+  ready, `done` only after tests/self-test pass. Update the epic when all its children are done.
+
+| Epic | Ticket | Task ID |
+| --- | --- | --- |
+| M0 Foundations | MET-3 | `qog13ulfjdptxyn0ep6ji0s7` |
+| M1 Product shell | MET-11 | `ea2z3c5oz8u073lecl6wv956` |
+| M2 Race flow/HUD | MET-20 | `bwt66p33h2qvhvccw985mvib` |
+| M3 Grand Prix | MET-28 | `sgrzolh237vmdvy13q6c61tz` |
+| M4 Time Trial | MET-35 | `xf7z3bmhzyrmsz0qvw6ec93u` |
+| M5 Battle | MET-43 | `qj6gi9srs27f1r40f5sgwrvs` |
+| M6 Hazards | MET-52 | `p5s9n8g5dicyy9pfuquczr8b` |
+| M7 AI/gameplay | MET-63 | `yjlsj42pe8wj1xwz6mzmnkdj` |
+| M8 Items/combat | MET-73 | `jrus86k10jx919anxy44pmnv` |
+| M9 Quick wins | MET-83 | `x9mx84asbqsnpvlfew2oge3l` |
+| M10 Long-term | MET-100 | `wzka4zcrod52v64m2a3l9a8y` |
+| M11 Audio | MET-111 | `ko3q9vzi74l80lg1tsynfyca` |
+| M12 Visuals | MET-120 | `o062l687b1u40769hnmx84pp` |
+| M13 Online | MET-130 | `p1pwitpyiy48mkotnexkukic` |
+| M14 QA/perf | MET-139 | `kd4b8obatvxfk7uznkj2n08p` |
+| M15 Release | MET-148 | `yu0qxmejko6vv47k957f7je4` |
+
 ## Testing & QA
 
 - **Unit tests exist** for settings, track resampling, kart physics, items and ranking (`cargo test`). CI runs them
