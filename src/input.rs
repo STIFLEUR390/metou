@@ -78,7 +78,8 @@ pub fn parse_key(name: &str, fallback: KeyCode) -> KeyCode {
         "LeftControl" => KeyCode::LeftControl, "RightControl" => KeyCode::RightControl,
         "Enter" => KeyCode::Enter, "KpEnter" => KeyCode::KpEnter, "Backspace" => KeyCode::Backspace,
         "Tab" => KeyCode::Tab, "Up" => KeyCode::Up, "Down" => KeyCode::Down, "Left" => KeyCode::Left,
-        "Right" => KeyCode::Right, "Escape" => KeyCode::Escape, _ => fallback,
+        "Right" => KeyCode::Right, "Escape" => KeyCode::Escape,
+        _ => { crate::logging::warn(format!("unknown key name '{name}', using fallback")); fallback }
     }
 }
 

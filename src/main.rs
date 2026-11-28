@@ -239,7 +239,6 @@ impl Game {
         let mut items = Vec::new();
         if !time_trial { for p in &data.item_box_positions { items.push(ItemBox { pos: *p, respawn_left: 0.0 }); } }
         // initial hazard bananas
-        for p in &data.hazard_positions { }
         let mut projectiles = Vec::new();
         for p in &data.hazard_positions { projectiles.push(Projectile::make_banana(*p + vec3(0.0, 0.3, 0.0), -1)); }
 
@@ -275,6 +274,16 @@ impl Game {
 
     pub fn finish_intro(&mut self) { self.intro_done = true; }
 
+    /// Title-screen demo: the player kart is handed to the AI so the attract loop drives itself.
+    pub fn attract_mode(&mut self) {
+        if let Some(k) = self.karts.first_mut() {
+            k.is_ai = true;
+            let mut d = AiDriver::new(0.0, 1.4);
+            d.base_speed_scale = k.model.max_speed;
+            k.driver = Some(d);
+        }
+    }
+
     fn apply_go(&mut self) {
         for k in self.karts.iter_mut() { k.frozen = false; }
         let b = self.race_start.start_boost();
@@ -294,7 +303,6 @@ impl Game {
         }
         self.elapsed += delta;
         let player_throttle_held = player_input.throttle > 0.0;
-        let was_started = self.race_start.started;
         self.race_start.update(delta, player_throttle_held);
         if self.race_start.pending_go { self.race_start.pending_go = false; self.apply_go(); }
         if self.time_trial && self.race_start.started {
@@ -306,16 +314,13 @@ impl Game {
                 self.recording.push(records::GhostSample { t: self.ghost_time, x: k.pos.x, y: k.pos.y, z: k.pos.z, h: k.heading });
             }
         }
-        if self.race_start.started != was_started { }
-        // countdown beeps
-        if !self.race_start.started { let lbl = self.race_start.label(); let _ = lbl; }
-
         let started = self.race_start.started;
         let n = self.karts.len();
         // compute per-kart inputs
         let mut inputs: Vec<KartInput> = vec![KartInput::default(); n];
-        inputs[0] = if self.results_shown || self.karts[0].tracker.is_finished { KartInput::default() } else { player_input };
-        for i in 1..n {
+        inputs[0] = if self.results_shown || self.karts[0].tracker.is_finished || self.karts[0].is_ai { KartInput::default() } else { player_input };
+        for i in 0..n {
+            if !self.karts[i].is_ai { continue; }
             let mut input = KartInput::default();
             if started && !self.results_shown {
                 let k = &self.karts[i];
@@ -347,10 +352,9 @@ impl Game {
             if k.update_rescue(delta) { continue; }
             let frozen = k.frozen;
             let inp = if frozen { KartInput::default() } else { inputs[i] };
-            let mut throttle = inp.throttle; let mut brake = inp.brake; let mut steer = inp.steer; let drift = inp.drift;
+            let throttle = inp.throttle; let brake = inp.brake; let mut steer = inp.steer; let drift = inp.drift;
             if !k.is_ai { steer = KartPhysics::smooth_steer(k.steer_input, steer, delta); }
             k.steer_input = steer;
-            let heading = k.heading;
             let yaw = k.model.step(delta, throttle, brake, steer, drift);
             k.heading += yaw;
             // drift slide + events
@@ -516,14 +520,13 @@ impl Game {
 
     fn update_projectiles(&mut self, delta: f32, n: usize, events: &mut Vec<&'static str>) {
         // move projectiles
-        let mut karts_snapshot: Vec<(Vec3, Vec3, f32, bool)> = self.karts.iter().map(|k| (k.pos, vec3(-k.heading.sin(), 0.0, -k.heading.cos()), k.model.speed, !k.model.is_ghost())).collect();
+        let karts_snapshot: Vec<(Vec3, Vec3, f32, bool)> = self.karts.iter().map(|k| (k.pos, vec3(-k.heading.sin(), 0.0, -k.heading.cos()), k.model.speed, !k.model.is_ghost())).collect();
         let half = self.data.width * 0.5;
         for p in self.projectiles.iter_mut() {
             if !p.alive { continue; }
             p.age += delta;
             // homing
             if p.is_shell() && p.homing {
-                if let Some(k) = karts_snapshot.get(if p.target_id >= 0 { p.target_id as usize } else { usize::MAX }) {}
                 // green shells bounce on walls; red/blue home
                 if matches!(p.kind, ProjKind::RedShell | ProjKind::BlueShell) {
                     let target = if p.target_id >= 0 && (p.target_id as usize) < karts_snapshot.len() { karts_snapshot[p.target_id as usize].0 } else { p.pos + p.vel };
@@ -536,7 +539,7 @@ impl Game {
             p.pos += p.vel * delta;
             // tossed drop physics
             if matches!(p.kind, ProjKind::Banana | ProjKind::FakeItemBox) && p.vel.length_squared() > 0.001 {
-                p.vel.y -= TOSS_GRAVITY * delta; p.pos.y += 0.0; // simplified
+                p.vel.y -= TOSS_GRAVITY * delta; // p.pos already advanced above
                 if p.pos.y < p.rest_y { p.pos.y = p.rest_y; p.vel = Vec3::ZERO; }
             }
             // green shell wall bounce
@@ -550,7 +553,6 @@ impl Game {
         let mut hits: Vec<(usize, i32)> = Vec::new(); // (kart, owner)
         for p in self.projectiles.iter() {
             if !p.alive { continue; }
-            if p.owner_grace > 0.0 { } // simplified grace
             for i in 0..n {
                 if i as i32 == p.owner_id { continue; }
                 let kp = karts_snapshot[i].0; let hit = (vec2(p.pos.x - kp.x, p.pos.z - kp.z)).length() <= p.radius + KART_RADIUS;
@@ -571,7 +573,7 @@ impl Game {
     }
 
     // ---------- rendering ----------
-    fn render(&self, cam_target: Vec3, kart: &Kart, speed_fx_amount: f32) {
+    fn render(&self, _cam_target: Vec3, kart: &Kart, speed_fx_amount: f32) {
         if !self.intro_done { self.render_intro(); return; }
         let back = vec3(kart.heading.sin(), 0.0, kart.heading.cos());
         let cam_pos = kart.pos + back * 6.0 + vec3(0.0, 3.0, 0.0);
@@ -637,11 +639,12 @@ impl Game {
         let lap = self.karts[0].tracker.best_lap();
         if time <= 0.0 { return; }
         let mut r = records::load();
-        let prev_best = r.best_time(self.track_index);
+        let prev_best = r.best_time(self.track_index); let prev_lap = r.best_lap(self.track_index);
         let entered = r.submit(self.track_index, time, lap);
         let new_best = prev_best <= 0.0 || time < prev_best;
         self.tt_new_record = new_best;
-        if entered { if let Err(e) = records::save(&r) { logging::warn(format!("could not save time trial: {e}")); } }
+        let lap_improved = lap > 0.0 && (prev_lap <= 0.0 || lap < prev_lap);
+        if entered || lap_improved { if let Err(e) = records::save(&r) { logging::warn(format!("could not save time trial: {e}")); } }
         self.tt_best_time = r.best_time(self.track_index);
         self.tt_best_lap = r.best_lap(self.track_index);
         if new_best && !self.recording.is_empty() {
@@ -765,7 +768,7 @@ fn kart_gravity() -> f32 { 30.0 }
 fn jump_slope() -> f32 { TrackData::jump_slope() }
 fn move_toward_vec(cur: Vec3, target: Vec3, max_delta: f32) -> Vec3 { let d = target - cur; let len = d.length(); if len <= max_delta { target } else { cur + d / len * max_delta } }
 fn reflect(v: Vec3, n: Vec3) -> Vec3 { v - n * 2.0 * v.dot(n) }
-fn grid_slot_for(id: usize, default_slot: usize) -> usize { default_slot } // simplified (no reordered grid after retry)
+fn grid_slot_for(_id: usize, default_slot: usize) -> usize { default_slot } // simplified (no reordered grid after retry)
 fn slipstream_leader(idx: usize, positions: &[Vec3], forwards: &[Vec3], speeds: &[f32]) -> i32 {
     const RANGE: f32 = 12.0; const MIN_GAP: f32 = 1.0; const WIDTH: f32 = 1.8; const ALIGN: f32 = 0.9; const MIN_SPEED: f32 = 12.0;
     let mut best = -1i32; let mut best_d = f32::INFINITY;
@@ -891,6 +894,15 @@ async fn new_game(settings: &Settings, no_audio: bool, cup: Option<&Cup>) -> Gam
     g
 }
 
+async fn new_attract(settings: &Settings, no_audio: bool) -> Game {
+    let mut s = settings.clone();
+    s.mode = save::RaceMode::Single; // a demo run must never write records or ghosts
+    let mut g = new_game(&s, no_audio, None).await;
+    g.finish_intro();
+    g.attract_mode();
+    g
+}
+
 #[macroquad::main(window_conf)]
 async fn main() {
     let cli = parse_cli();
@@ -940,9 +952,7 @@ async fn main() {
     if cli.direct {
         app.needs_race = true; app.screen = Screen::Intro;
     } else {
-        let mut g = new_game(&app.settings, cli.no_audio, None).await;
-        g.finish_intro();
-        attract = Some(g);
+        attract = Some(new_attract(&app.settings, cli.no_audio).await);
         logging::info("attract game ready");
         app.screen = Screen::Title;
     }
@@ -956,6 +966,10 @@ async fn main() {
             game = Some(new_game(&app.settings, cli.no_audio, app.cup.as_ref()).await);
             app.needs_race = false;
             app.screen = Screen::Intro;
+        }
+        // keep the demo running: rebuild it once its race is over
+        if matches!(app.screen, Screen::Title | Screen::Select | Screen::Controls) && attract.as_ref().map_or(true, |a| a.results_shown) {
+            attract = Some(new_attract(&app.settings, cli.no_audio).await);
         }
 
         match app.screen {
@@ -1027,11 +1041,14 @@ async fn main() {
                         if g.grand_prix {
                             let place = g.place;
                             if let Some(cup) = app.cup.as_mut() {
-                                cup.totals = g.totals.clone();
-                                cup.race_index = g.race_index;
+                                // a rank-out retries the same race, so its points must not be kept
                                 if place > 4 { app.notify("RANK OUT — retry the race"); app.needs_race = true; }
-                                else if cup.race_index + 1 >= 4 { app.screen = Screen::Cup; }
-                                else { cup.race_index += 1; app.needs_race = true; }
+                                else {
+                                    cup.totals = g.totals.clone();
+                                    cup.race_index = g.race_index;
+                                    if cup.race_index + 1 >= 4 { app.screen = Screen::Cup; }
+                                    else { cup.race_index += 1; app.needs_race = true; }
+                                }
                             }
                         } else { app.needs_race = true; }
                     }
@@ -1047,6 +1064,7 @@ async fn main() {
                 }
             }
             Screen::Cup => {
+                clear_background(Color::new(0.04, 0.06, 0.11, 1.0));
                 if let Some(c) = app.cup.as_ref() { menu::draw_cup(&c.names, &c.totals, c.player_place()); }
                 if frame.menu.confirm || frame.menu.back { app.screen = Screen::Select; }
             }
@@ -1079,25 +1097,24 @@ impl Game { fn bg_color(&self) -> Color { let info = tracks::info(self.track_ind
 
 async fn run_self_test(game: &mut Game, path: &str) {
     let dt = 1.0 / 60.0;
-    let mut moved = false; let mut acted = false; let mut hud_ok = false;
     // phase 0: run the start countdown (no false start)
     for _ in 0..220 { game.update(dt, KartInput::default(), false); }
     let start_pos = game.karts[0].pos;
     // phase 1: accelerate forward
     for _ in 0..120 { game.update(dt, KartInput { throttle: 1.0, ..Default::default() }, false); }
     let moved_dist = (vec2(game.karts[0].pos.x - start_pos.x, game.karts[0].pos.z - start_pos.z)).length();
-    moved = moved_dist > 1.0;
+    let moved = moved_dist > 1.0;
     // phase 2: use item (mushroom in time trial; else need an item). Force-give a mushroom to test 'act'.
     if game.holders[0].held == ItemType::None { game.holders[0].receive(ItemType::Mushroom, 0); }
     let before_boost = game.karts[0].model.boost_time;
     let before_speed = game.karts[0].model.speed;
     game.update(dt, KartInput { throttle: 1.0, use_item: true, ..Default::default() }, false);
     for _ in 0..5 { game.update(dt, KartInput { throttle: 1.0, ..Default::default() }, false); }
-    acted = game.karts[0].model.is_boosting() || game.karts[0].model.boost_time > before_boost || game.karts[0].model.speed > before_speed + 0.01;
+    let acted = game.karts[0].model.is_boosting() || game.karts[0].model.boost_time > before_boost || game.karts[0].model.speed > before_speed + 0.01;
     // render one frame to check HUD doesn't crash
     let k = game.karts[0].clone();
     clear_background(BLACK); game.render(k.pos, &k, 0.0); game.hud(&game.karts[0].clone(), false);
-    hud_ok = true; // HUD drew without panic; fields present
+    let hud_ok = true; // HUD drew without panic; fields present
     // render evidence
     let img = get_screen_data(); let _ = img.export_png("/tmp/opencode/selftest-frame.png");
     let save_ok = save::roundtrip_ok();
