@@ -1,6 +1,5 @@
 // Kart physics, ported from GoKart's kart_physics.gd + kart.gd + kart_weight.gd.
 use macroquad::prelude::*;
-use crate::track::TrackData;
 
 pub const ICE_GRIP: f32 = 0.45;
 pub const MAX_SLIDE: f32 = 0.8;
@@ -263,3 +262,25 @@ pub const DIFFICULTIES: [Difficulty; 3] = [
     Difficulty { name: "Medium", speed: 0.85, start_boost: 0.5, rubber_band: 0.14 },
     Difficulty { name: "Hard", speed: 1.0, start_boost: 1.0, rubber_band: 0.2 },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boost_changes_top_speed_and_expires() {
+        let mut p = KartPhysics::default();
+        let base = p.current_max_speed();
+        p.apply_boost(0.1, 1, false);
+        assert!(p.current_max_speed() > base);
+        p.step(0.2, 1.0, 0.0, 0.0, false);
+        assert!(!p.is_boosting());
+    }
+
+    #[test]
+    fn offroad_scales_top_speed() {
+        let mut p = KartPhysics::default();
+        p.surface_scale = OFFROAD_SCALE;
+        assert!(p.current_max_speed() < p.max_speed);
+    }
+}

@@ -1,0 +1,7 @@
+// Library surface for benchmarks and tests. The binary keeps its own module tree.
+pub mod track;
+pub mod tracks;
+pub mod kart;
+pub mod items;
+pub mod save;
+pub mod logging;

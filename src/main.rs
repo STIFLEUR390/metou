@@ -1,6 +1,7 @@
 // Metou — arcade kart racer in Rust + macroquad. Started as a port of GoKart-0.0.2 (Godot 4.7.2).
 // Kart physics + tracks + items + AI + procedural sound; new Metou mechanics live alongside the port.
 mod track; mod tracks; mod kart; mod items; mod audio;
+mod save; mod logging; mod input; mod ui; mod menu;
 
 use macroquad::prelude::*;
 use kart::*;
@@ -8,6 +9,9 @@ use std::f32::consts::PI;
 use items::*;
 use track::*;
 use audio::SoundBank;
+use input::InputHub;
+use menu::Screen;
+use save::Settings;
 
 // ---------- tunables ported from GoKart ----------
 const RESULTS_DELAY: f32 = 2.0;
@@ -31,6 +35,7 @@ const PLAYER_COLOR: Color = Color::new(0.9, 0.1, 0.1, 1.0);
 const POINTS: [i32; 8] = [9, 6, 3, 1, 0, 0, 0, 0];
 // kart rescue (lakitu.gd)
 const LIFT_TIME: f32 = 1.0; const CARRY_TIME: f32 = 1.0; const DROP_TIME: f32 = 0.6; const RESCUE_TIME: f32 = LIFT_TIME + CARRY_TIME + DROP_TIME; const LIFT_HEIGHT: f32 = 5.0;
+const INTRO_TIME: f32 = 3.2;
 
 #[derive(Clone, Copy, Default)]
 struct KartInput { throttle: f32, brake: f32, steer: f32, drift: bool, use_item: bool, use_item_alt: bool }
@@ -144,7 +149,7 @@ struct Game {
     results_shown: bool, finish_timer: f32, finish_played: bool, grand_prix: bool, place: usize,
     totals: Vec<i32>, race_index: usize, order: Vec<usize>, // grand prix
     lakitu_wrong_time: f32, lakitu_sign_timer: f32, lakitu_flag_timer: f32,
-    item_boxes_respawn: f32, elapsed: f32, rng: u64,
+    item_boxes_respawn: f32, elapsed: f32, rng: u64, intro_time: f32, intro_done: bool, race_mode: save::RaceMode,
     road_mesh: Mesh, ground_mesh: Mesh, kart_tex: Option<Texture2D>, road_tex: Option<Texture2D>, ground_tex: Option<Texture2D>, item_tex: Option<Texture2D>,
     sfx: SoundBank,
 }
@@ -192,7 +197,7 @@ fn build_ground_mesh(color: Color) -> Mesh {
 }
 
 impl Game {
-    async fn new(track_index: usize, engine_index: usize, difficulty: usize, laps: u32, weight_class: usize, time_trial: bool, sfx: SoundBank, with_graphics: bool) -> Game {
+    async fn new(track_index: usize, engine_index: usize, difficulty: usize, laps: u32, weight_class: usize, time_trial: bool, race_mode: save::RaceMode, sfx: SoundBank, with_graphics: bool) -> Game {
         let info = tracks::info(track_index);
         let mirror = ENGINE_CLASSES[engine_index % ENGINE_CLASSES.len()].mirror;
         let data = tracks::make_data(track_index, mirror);
@@ -252,12 +257,14 @@ impl Game {
         let mut race_start = RaceStart::new();
         let _ = total_karts;
         Game { data, karts, holders, items, projectiles, race_start: { race_start.pending_go = false; race_start }, time_trial, track_index, engine_index, difficulty, laps, weight_class,
-            results_shown: false, finish_timer: 0.0, finish_played: false, grand_prix: !time_trial, place: 1, totals: vec![0; RACER_COUNT], race_index: 0, order: (0..4).collect(),
-            lakitu_wrong_time: 0.0, lakitu_sign_timer: 0.0, lakitu_flag_timer: 0.0, item_boxes_respawn: 0.0, elapsed: 0.0, rng: 0x12345678,
+            results_shown: false, finish_timer: 0.0, finish_played: false, grand_prix: race_mode == save::RaceMode::GrandPrix, place: 1, totals: vec![0; RACER_COUNT], race_index: 0, order: (0..4).collect(),
+            lakitu_wrong_time: 0.0, lakitu_sign_timer: 0.0, lakitu_flag_timer: 0.0, item_boxes_respawn: 0.0, elapsed: 0.0, rng: 0x12345678, intro_time: 0.0, intro_done: false, race_mode,
             road_mesh, ground_mesh, kart_tex, road_tex, ground_tex, item_tex, sfx }
     }
 
     fn rng_next(&mut self) -> f32 { let mut x = self.rng; x ^= x << 13; x ^= x >> 7; x ^= x << 17; self.rng = x; (x >> 11) as f64 as f32 / (1u64 << 53) as f32 }
+
+    pub fn finish_intro(&mut self) { self.intro_done = true; }
 
     fn apply_go(&mut self) {
         for k in self.karts.iter_mut() { k.frozen = false; }
@@ -270,6 +277,12 @@ impl Game {
     }
 
     fn update(&mut self, delta: f32, player_input: KartInput, play_sfx: bool) {
+        if !self.intro_done {
+            self.intro_time += delta;
+            let skip = player_input.throttle > 0.0 || player_input.use_item;
+            if skip || self.intro_time >= INTRO_TIME { self.intro_done = true; }
+            return;
+        }
         self.elapsed += delta;
         let player_throttle_held = player_input.throttle > 0.0;
         let was_started = self.race_start.started;
@@ -538,6 +551,7 @@ impl Game {
 
     // ---------- rendering ----------
     fn render(&self, cam_target: Vec3, kart: &Kart, speed_fx_amount: f32) {
+        if !self.intro_done { self.render_intro(); return; }
         let back = vec3(kart.heading.sin(), 0.0, kart.heading.cos());
         let cam_pos = kart.pos + back * 6.0 + vec3(0.0, 3.0, 0.0);
         set_camera(&Camera3D { position: cam_pos, target: kart.pos + vec3(0.0, 1.0, 0.0), up: vec3(0.0, 1.0, 0.0), fovy: 70.0 + 10.0 * speed_fx_amount, ..Default::default() });
@@ -549,6 +563,20 @@ impl Game {
         // projectiles
         for p in &self.projectiles { let col = match p.kind { ProjKind::Banana => Color::new(1.0, 0.9, 0.1, 1.0), ProjKind::FakeItemBox => Color::new(1.0, 0.8, 0.2, 1.0), ProjKind::Shell => Color::new(0.1, 0.8, 0.2, 1.0), ProjKind::RedShell => Color::new(0.9, 0.1, 0.1, 1.0), ProjKind::BlueShell => Color::new(0.1, 0.3, 1.0, 1.0) }; draw_sphere(p.pos + vec3(0.0, 0.5, 0.0), p.radius * 0.6, None, col); }
         // start/finish line banner + lakitu omitted
+        set_default_camera();
+    }
+    fn render_intro(&self) {
+        let t = (self.intro_time / INTRO_TIME).clamp(0.0, 1.0);
+        let cut = (t * 3.0).floor() as usize;
+        let local = (t * 3.0).fract();
+        let idx = (((cut as f32 + local) / 3.0) * self.data.count as f32) as usize % self.data.count;
+        let ahead = (idx + 12) % self.data.count;
+        let side = self.data.right_of(idx) * if cut % 2 == 0 { 2.2 } else { -2.2 };
+        let pos = self.data.points[idx] + side + vec3(0.0, 3.0 + 3.0 * local, 0.0);
+        set_camera(&Camera3D { position: pos, target: self.data.points[ahead] + vec3(0.0, 1.0, 0.0), up: vec3(0.0, 1.0, 0.0), fovy: 65.0, ..Default::default() });
+        draw_mesh(&self.ground_mesh); draw_mesh(&self.road_mesh);
+        for k in &self.karts { self.draw_kart(k); }
+        for b in &self.items { if b.respawn_left <= 0.0 { draw_box(b.pos + vec3(0.0, 1.4, 0.0), vec3(1.4, 1.4, 1.4), self.item_tex.clone(), Color::new(1.0, 0.8, 0.2, 1.0)); } }
         set_default_camera();
     }
     fn draw_kart(&self, k: &Kart) {
@@ -572,29 +600,35 @@ impl Game {
     // ---------- HUD ----------
     fn hud(&self, kart: &Kart, sfx_on: bool) {
         let _ = sfx_on;
+        if !self.intro_done { self.hud_intro(); return; }
+        let s = ui::scale();
         let h = &self.holders[0];
-        let font = 26.0;
+        let font = 26.0 * s;
         let state = if kart.model.is_star() { "STAR!" } else if kart.model.is_ghost() { "BOO!" } else if kart.model.is_boosting() { "BOOST!" } else if kart.model.is_shrunk() { "SHRUNK!" } else if kart.model.drift_level > 0 { if kart.model.drift_level >= 2 { "MINI-TURBO!" } else { "MINI-TURBO..." } } else { "" };
-        // lap
         let lap_text = if kart.tracker.lap == 0 { "READY".to_string() } else { format!("LAP {}/{}", kart.tracker.lap.min(kart.tracker.total_laps), kart.tracker.total_laps) };
-        draw_text(&lap_text, 24.0, 36.0, font, GOLD);
-        draw_text(&format!("TIME {}\nLAP  {}", format_time(kart.tracker.race_time), format_time(kart.tracker.lap_time)), 24.0, 70.0, 24.0, WHITE);
-        // speed
+        draw_text(&lap_text, 24.0 * s, 36.0 * s, font, GOLD);
+        draw_text(&format!("TIME {}\nLAP  {}", format_time(kart.tracker.race_time), format_time(kart.tracker.lap_time)), 24.0 * s, 70.0 * s, 24.0 * s, WHITE);
         let speed_txt = format!("{} km/h", (kart.model.speed.abs() * 3.6).round() as i32);
         let sw = measure_text(&speed_txt, None, font as u16, 1.0).width;
-        draw_text(&speed_txt, screen_width() - sw - 24.0, screen_height() - 24.0, font, WHITE);
-        // place
-        if !self.time_trial { let p = format!("{} / {}", Ranking::ordinal(self.place), self.karts.len()); draw_text(&p, screen_width() - measure_text(&p, None, 26, 1.0).width - 24.0, 40.0, 26.0, WHITE); }
-        // item
+        draw_text(&speed_txt, screen_width() - sw - 24.0 * s, screen_height() - 24.0 * s, font, WHITE);
+        if !self.time_trial { let p = format!("{} / {}", Ranking::ordinal(self.place), self.karts.len()); draw_text(&p, screen_width() - measure_text(&p, None, (26.0 * s) as u16, 1.0).width - 24.0 * s, 40.0 * s, 26.0 * s, WHITE); }
         let item = h.display_item(self.elapsed);
-        if item != ItemType::None { let it = format!("[ {}{} ]", name_of(item), if charges_for(item) > 0 && h.charges > 0 { format!(" x{}", h.charges) } else { String::new() }); draw_text(&it, screen_width() / 2.0 - measure_text(&it, None, 28, 1.0).width / 2.0, screen_height() - 60.0, 28.0, WHITE); }
-        if !state.is_empty() { draw_text(state, screen_width() / 2.0 - measure_text(state, None, 30, 1.0).width / 2.0, 110.0, 30.0, GOLD); }
-        // countdown
-        let cd = self.race_start.label(); if !cd.is_empty() { let s = 80.0; draw_text(&cd, screen_width() / 2.0 - measure_text(&cd, None, s as u16, 1.0).width / 2.0, screen_height() / 2.0, s, WHITE); }
-        // finish
-        if kart.tracker.is_finished { draw_text("FINISH!", screen_width() / 2.0 - 80.0, screen_height() / 2.0 - 40.0, 50.0, GOLD); }
-        // controls hint
-        draw_text("W accel  S brake  A/D steer  Space drift  E item  Q item alt  Esc pause", 24.0, screen_height() - 12.0, 18.0, Color::new(1.0, 1.0, 1.0, 0.7));
+        if item != ItemType::None { let it = format!("[ {}{} ]", name_of(item), if charges_for(item) > 0 && h.charges > 0 { format!(" x{}", h.charges) } else { String::new() }); draw_text(&it, screen_width() / 2.0 - measure_text(&it, None, (28.0 * s) as u16, 1.0).width / 2.0, screen_height() - 60.0 * s, 28.0 * s, WHITE); }
+        if !state.is_empty() { draw_text(state, screen_width() / 2.0 - measure_text(state, None, (30.0 * s) as u16, 1.0).width / 2.0, 110.0 * s, 30.0 * s, GOLD); }
+        let cd = self.race_start.label(); if !cd.is_empty() { let size = 80.0 * s; draw_text(&cd, screen_width() / 2.0 - measure_text(&cd, None, size as u16, 1.0).width / 2.0, screen_height() / 2.0, size, WHITE); }
+        if kart.tracker.is_finished { draw_text("FINISH!", screen_width() / 2.0 - 80.0 * s, screen_height() / 2.0 - 40.0 * s, 50.0 * s, GOLD); }
+        draw_text("W accel  S brake  A/D steer  Space drift  E item  Q item alt  Esc pause", 24.0 * s, screen_height() - 12.0 * s, 18.0 * s, Color::new(1.0, 1.0, 1.0, 0.7));
+    }
+    fn hud_intro(&self) {
+        let s = ui::scale();
+        let info = tracks::info(self.track_index);
+        let mode = match self.race_mode { save::RaceMode::GrandPrix => "GRAND PRIX", save::RaceMode::TimeTrial => "TIME TRIAL", _ => "SINGLE RACE" };
+        let class = ENGINE_CLASSES[self.engine_index % ENGINE_CLASSES.len()].name;
+        let y = screen_height() - 150.0 * s;
+        draw_rectangle(24.0 * s, y - 50.0 * s, 520.0 * s, 120.0 * s, Color::new(0.03, 0.05, 0.1, 0.78));
+        draw_text(&info.name, 42.0 * s, y, 40.0 * s, GOLD);
+        draw_text(&format!("{}  ·  {}  ·  {} LAPS", mode, class, self.laps), 42.0 * s, y + 30.0 * s, 20.0 * s, Color::new(0.95, 0.9, 0.75, 1.0));
+        draw_text("Enter / throttle skips", 42.0 * s, y + 54.0 * s, 16.0 * s, Color::new(1.0, 1.0, 1.0, 0.55));
     }
 }
 
@@ -622,21 +656,32 @@ fn draw_box_rot(center: Vec3, size: Vec3, _heading: f32, tex: Option<Texture2D>,
 fn draw_cylinder_rot(center: Vec3, r: f32, _w: f32, _heading: f32, color: Color) { draw_sphere(center, r, None, color); }
 
 // ---------- CLI + main loop ----------
-struct Cli { screenshot: Option<String>, self_test: Option<String>, time_trial: bool, track: usize, engine: usize, difficulty: usize, laps: u32, weight: usize, no_audio: bool }
+struct Cli {
+    screenshot: Option<String>, self_test: Option<String>, time_trial: bool,
+    track: usize, engine: usize, difficulty: usize, laps: u32, weight: usize,
+    no_audio: bool, verbose: bool, direct: bool,
+}
+
 fn parse_cli() -> Cli {
-    let mut c = Cli { screenshot: None, self_test: None, time_trial: false, track: 0, engine: 2, difficulty: 1, laps: 3, weight: MEDIUM, no_audio: false };
+    let d = Settings::default();
+    let mut c = Cli {
+        screenshot: None, self_test: None, time_trial: false,
+        track: d.track, engine: d.engine, difficulty: d.difficulty, laps: d.laps, weight: d.weight,
+        no_audio: false, verbose: false, direct: false,
+    };
     let args: Vec<String> = std::env::args().collect(); let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
             "--screenshot" => { i += 1; c.screenshot = args.get(i).cloned(); }
             "--self-test" => { i += 1; c.self_test = args.get(i).cloned(); }
-            "--time-trial" => c.time_trial = true,
-            "--track" => { i += 1; c.track = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(0); }
-            "--engine" => { i += 1; c.engine = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(2); }
-            "--difficulty" => { i += 1; c.difficulty = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(1); }
-            "--laps" => { i += 1; c.laps = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(3); }
-            "--weight" => { i += 1; c.weight = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(MEDIUM); }
+            "--time-trial" => { c.time_trial = true; c.direct = true; }
+            "--track" => { i += 1; c.track = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(d.track); c.direct = true; }
+            "--engine" => { i += 1; c.engine = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(d.engine); c.direct = true; }
+            "--difficulty" => { i += 1; c.difficulty = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(d.difficulty); c.direct = true; }
+            "--laps" => { i += 1; c.laps = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(d.laps); c.direct = true; }
+            "--weight" => { i += 1; c.weight = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(d.weight); c.direct = true; }
             "--no-audio" => c.no_audio = true,
+            "--verbose" => c.verbose = true,
             _ => {}
         }
         i += 1;
@@ -645,49 +690,222 @@ fn parse_cli() -> Cli {
 }
 
 fn window_conf() -> Conf {
-    Conf { window_title: "Metou".to_owned(), window_width: 1280, window_height: 720, window_resizable: true, ..Default::default() }
+    Conf { window_title: "Metou".to_owned(), window_width: 1280, window_height: 720, window_resizable: true, sample_count: 4, high_dpi: true, ..Default::default() }
+}
+
+struct App {
+    screen: Screen,
+    settings: Settings,
+    select_row: usize,
+    controls_row: usize,
+    pause_row: usize,
+    rebinding: bool,
+    message: String,
+    message_t: f32,
+    needs_race: bool,
+}
+
+impl App {
+    fn new(settings: Settings) -> Self {
+        App { screen: Screen::Title, settings, select_row: 0, controls_row: 0, pause_row: 0, rebinding: false, message: String::new(), message_t: 0.0, needs_race: false }
+    }
+
+    fn notify(&mut self, text: impl Into<String>) { self.message = text.into(); self.message_t = 2.4; }
+
+    fn adjust(&mut self, dir: i32) {
+        let s = &mut self.settings;
+        match self.select_row {
+            0 => s.track = (s.track as i32 + dir).rem_euclid(tracks::count() as i32) as usize,
+            1 => { let i = LAP_OPTIONS.iter().position(|x| *x == s.laps).unwrap_or(2) as i32; s.laps = LAP_OPTIONS[(i + dir).rem_euclid(LAP_OPTIONS.len() as i32) as usize]; }
+            2 => s.difficulty = (s.difficulty as i32 + dir).rem_euclid(DIFFICULTIES.len() as i32) as usize,
+            3 => s.engine = (s.engine as i32 + dir).rem_euclid(ENGINE_CLASSES.len() as i32) as usize,
+            4 => s.weight = (s.weight as i32 + dir).rem_euclid(CLASSES.len() as i32) as usize,
+            5 => { let i = save::RaceMode::ALL.iter().position(|m| *m == s.mode).unwrap_or(0) as i32; s.mode = save::RaceMode::ALL[(i + dir).rem_euclid(save::RaceMode::ALL.len() as i32) as usize]; }
+            _ => {}
+        }
+    }
+
+    fn start_race(&mut self) {
+        if !self.settings.mode.available() {
+            self.notify(format!("{} is not available yet", self.settings.mode.label()));
+            return;
+        }
+        self.settings = self.settings.clone().normalized();
+        if let Err(e) = save::save(&self.settings) { logging::warn(format!("could not save settings: {e}")); }
+        self.needs_race = true;
+    }
+}
+
+async fn new_game(settings: &Settings, no_audio: bool) -> Game {
+    let sfx = SoundBank::load(!no_audio).await;
+    Game::new(settings.track, settings.engine, settings.difficulty, settings.laps, settings.weight, settings.mode.time_trial(), settings.mode, sfx, true).await
 }
 
 #[macroquad::main(window_conf)]
 async fn main() {
     let cli = parse_cli();
+    logging::init(cli.verbose);
     let capture_mode = cli.screenshot.is_some() || cli.self_test.is_some();
-    let with_graphics = true;
+    let mut settings = if capture_mode { Settings::default() } else { save::load() };
+    if cli.direct || capture_mode {
+        settings.track = cli.track; settings.engine = cli.engine; settings.difficulty = cli.difficulty;
+        settings.laps = cli.laps; settings.weight = cli.weight;
+        if cli.time_trial { settings.mode = save::RaceMode::TimeTrial; }
+        settings = settings.normalized();
+    }
+    logging::info(format!("mode {} track {} engine {} laps {}", settings.mode.label(), settings.track, settings.engine, settings.laps));
+
     let sfx = SoundBank::load(!capture_mode && !cli.no_audio).await;
-    let mut game = Game::new(cli.track, cli.engine, cli.difficulty, cli.laps, cli.weight, cli.time_trial, sfx, with_graphics).await;
+    let mut game = Game::new(settings.track, settings.engine, settings.difficulty, settings.laps, settings.weight, settings.mode.time_trial(), settings.mode, sfx, true).await;
+    game.finish_intro();
 
-    if let Some(path) = cli.self_test.clone() { run_self_test(&mut game, &path).await; return; }
+    if let Some(path) = cli.self_test.clone() {
+        run_self_test(&mut game, &path).await;
+        return;
+    }
 
-    let mut frames = 0u32; let screenshot = cli.screenshot.clone(); let total = 120u32;
-    let fixed_dt = 1.0 / 60.0;
+    if capture_mode {
+        let mut frames = 0u32; let screenshot = cli.screenshot.clone(); let total = 120u32;
+        let fixed_dt = 1.0 / 60.0;
+        loop {
+            game.update(fixed_dt, KartInput::default(), false);
+            clear_background(game.bg_color());
+            let kart_snapshot = game.karts[0].clone();
+            game.render(kart_snapshot.pos, &kart_snapshot, 0.0);
+            game.hud(&game.karts[0].clone(), false);
+            if let Some(ref path) = screenshot {
+                frames += 1;
+                if frames >= total { let img = get_screen_data(); let _ = img.export_png(path); break; }
+            }
+            next_frame().await;
+        }
+        return;
+    }
+
+    let mut app = App::new(settings);
+    let mut input = InputHub::new(&app.settings.keys);
+    let mut attract: Option<Game> = None;
+    let mut game: Option<Game> = None;
+    if cli.direct {
+        app.needs_race = true; app.screen = Screen::Intro;
+    } else {
+        let mut g = new_game(&app.settings, cli.no_audio).await;
+        g.finish_intro();
+        attract = Some(g);
+        logging::info("attract game ready");
+        app.screen = Screen::Title;
+    }
+
     loop {
-        let dt = if capture_mode { fixed_dt } else { get_frame_time().min(0.05) };
-        let inp = read_player_input();
-        let speed_ratio = game.karts[0].model.speed.abs() / game.karts[0].model.max_speed.max(0.001);
-        // audio events handled inside update via sfx
-        game.update(dt, inp, !capture_mode);
-        clear_background(game.bg_color());
-        let kart_snapshot = game.karts[0].clone();
-        let speed_fx = (speed_ratio / 1.4).clamp(0.0, 1.0);
-        game.render(kart_snapshot.pos, &kart_snapshot, speed_fx);
-        game.hud(&game.karts[0].clone(), true);
+        let frame = input.poll();
+        let dt = get_frame_time().min(0.05);
+        if app.message_t > 0.0 { app.message_t -= dt; if app.message_t <= 0.0 { app.message.clear(); } }
+        if app.needs_race {
+            logging::info("starting race");
+            game = Some(new_game(&app.settings, cli.no_audio).await);
+            app.needs_race = false;
+            app.screen = Screen::Intro;
+        }
 
-        if let Some(ref path) = screenshot {
-            frames += 1;
-            if frames >= total { let img = get_screen_data(); let _ = img.export_png(path); break; }
+        match app.screen {
+            Screen::Title => {
+                if attract.is_none() { logging::warn("title screen has no attract game"); }
+                if let Some(a) = attract.as_mut() {
+                    a.update(dt, KartInput::default(), false);
+                    clear_background(a.bg_color());
+                    let k = a.karts[0].clone();
+                    a.render(k.pos, &k, 0.0);
+                }
+                menu::draw_title(get_time() as f32);
+                if frame.menu.confirm { app.screen = Screen::Select; }
+            }
+            Screen::Select => {
+                if let Some(a) = attract.as_mut() {
+                    a.update(dt, KartInput::default(), false);
+                    clear_background(a.bg_color());
+                    let k = a.karts[0].clone();
+                    a.render(k.pos, &k, 0.0);
+                }
+                menu::draw_select(&app.settings, app.select_row, &app.message);
+                if frame.menu.back { let _ = save::save(&app.settings); app.screen = Screen::Title; }
+                else if frame.menu.up { app.select_row = (app.select_row + menu::SELECT_ROWS - 1) % menu::SELECT_ROWS; }
+                else if frame.menu.down { app.select_row = (app.select_row + 1) % menu::SELECT_ROWS; }
+                else if frame.menu.left { app.adjust(-1); }
+                else if frame.menu.right { app.adjust(1); }
+                else if frame.menu.confirm {
+                    if app.select_row == 6 { app.screen = Screen::Controls; app.controls_row = 0; }
+                    else { app.start_race(); }
+                }
+            }
+            Screen::Controls => {
+                if let Some(a) = attract.as_mut() {
+                    a.update(dt, KartInput::default(), false);
+                    clear_background(a.bg_color());
+                    let k = a.karts[0].clone();
+                    a.render(k.pos, &k, 0.0);
+                }
+                menu::draw_controls(&input.controls, app.controls_row, app.rebinding);
+                if app.rebinding {
+                    if let Some(key) = frame.any_key {
+                        if key == KeyCode::Escape { app.rebinding = false; }
+                        else {
+                            input.controls.set(app.controls_row, key);
+                            app.settings.keys = input.controls.keymap();
+                            let _ = save::save(&app.settings);
+                            app.rebinding = false;
+                        }
+                    }
+                } else if frame.menu.back { app.screen = Screen::Select; }
+                else if frame.menu.up { app.controls_row = (app.controls_row + input::ACTIONS.len() - 1) % input::ACTIONS.len(); }
+                else if frame.menu.down { app.controls_row = (app.controls_row + 1) % input::ACTIONS.len(); }
+                else if frame.menu.confirm { app.rebinding = true; }
+            }
+            Screen::Intro => {
+                if let Some(g) = game.as_mut() {
+                    g.update(dt, frame.kart, !cli.no_audio);
+                    clear_background(g.bg_color());
+                    let k = g.karts[0].clone();
+                    g.render(k.pos, &k, 0.0);
+                    g.hud(&k, !cli.no_audio);
+                    if g.intro_done { app.screen = Screen::Race; }
+                }
+            }
+            Screen::Race => {
+                if let Some(g) = game.as_mut() {
+                    if frame.menu.pause { app.screen = Screen::Paused; app.pause_row = 0; }
+                    else {
+                        let speed_ratio = g.karts[0].model.speed.abs() / g.karts[0].model.max_speed.max(0.001);
+                        g.update(dt, frame.kart, !cli.no_audio);
+                        clear_background(g.bg_color());
+                        let k = g.karts[0].clone();
+                        g.render(k.pos, &k, (speed_ratio / 1.4).clamp(0.0, 1.0));
+                        g.hud(&g.karts[0].clone(), !cli.no_audio);
+                    }
+                }
+            }
+            Screen::Paused => {
+                if let Some(g) = game.as_ref() {
+                    clear_background(g.bg_color());
+                    let k = g.karts[0].clone();
+                    g.render(k.pos, &k, 0.0);
+                    g.hud(&k, false);
+                }
+                menu::draw_pause(app.pause_row);
+                if frame.menu.back { app.screen = Screen::Race; }
+                else if frame.menu.up { app.pause_row = (app.pause_row + menu::PAUSE_ROWS.len() - 1) % menu::PAUSE_ROWS.len(); }
+                else if frame.menu.down { app.pause_row = (app.pause_row + 1) % menu::PAUSE_ROWS.len(); }
+                else if frame.menu.confirm {
+                    match app.pause_row {
+                        0 => app.screen = Screen::Race,
+                        1 => { app.needs_race = true; app.screen = Screen::Intro; }
+                        2 => app.screen = Screen::Select,
+                        _ => app.screen = Screen::Title,
+                    }
+                }
+            }
         }
         next_frame().await;
     }
-}
-
-fn read_player_input() -> KartInput {
-    let throttle = if is_key_down(KeyCode::W) || is_key_down(KeyCode::Up) { 1.0 } else { 0.0 };
-    let brake = if is_key_down(KeyCode::S) || is_key_down(KeyCode::Down) { 1.0 } else { 0.0 };
-    let steer = (if is_key_down(KeyCode::D) || is_key_down(KeyCode::Right) { 1.0 } else { 0.0 }) - (if is_key_down(KeyCode::A) || is_key_down(KeyCode::Left) { 1.0 } else { 0.0 });
-    let drift = is_key_down(KeyCode::Space) || is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
-    let use_item = is_key_pressed(KeyCode::E) || is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) || is_key_pressed(KeyCode::LeftControl);
-    let use_item_alt = is_key_pressed(KeyCode::Q) || is_key_pressed(KeyCode::Backspace);
-    KartInput { throttle, brake, steer, drift, use_item, use_item_alt }
 }
 
 impl Game { fn bg_color(&self) -> Color { let info = tracks::info(self.track_index); Color::new(info.sky_horizon.r, info.sky_horizon.g, info.sky_horizon.b, 1.0) } }
@@ -715,14 +933,45 @@ async fn run_self_test(game: &mut Game, path: &str) {
     hud_ok = true; // HUD drew without panic; fields present
     // render evidence
     let img = get_screen_data(); let _ = img.export_png("/tmp/opencode/selftest-frame.png");
-    let steps = serde_json_steps(moved, acted, hud_ok, moved_dist);
+    let save_ok = save::roundtrip_ok();
+    let steps = serde_json_steps(moved, acted, hud_ok, moved_dist, save_ok);
     std::fs::write(path, steps).expect("write self-test json");
 }
 
-fn serde_json_steps(moved: bool, acted: bool, hud: bool, dist: f32) -> String {
+fn serde_json_steps(moved: bool, acted: bool, hud: bool, dist: f32, save_ok: bool) -> String {
     format!("{{\"version\":1,\"steps\":[\
         {{\"step\":\"move\",\"passed\":{},\"detail\":\"walked {:.1} m forward\"}},\
         {{\"step\":\"act\",\"passed\":{},\"detail\":\"used item / main action\"}},\
-        {{\"step\":\"hud\",\"passed\":{},\"detail\":\"lap, time, speed, item, place drawn\"}}\
-    ]}}", moved, dist, acted, hud)
+        {{\"step\":\"hud\",\"passed\":{},\"detail\":\"lap, time, speed, item, place drawn\"}},\
+        {{\"step\":\"save\",\"passed\":{},\"detail\":\"settings JSON round-trip\"}}\
+    ]}}", moved, dist, acted, hud, save_ok)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranking_orders_unfinished_then_finished() {
+        let progress = [10.0, 20.0, 30.0];
+        let finish = [-1.0, -1.0, -1.0];
+        assert_eq!(Ranking::order(&progress, &finish), vec![2, 1, 0]);
+        let finish = [12.0, 9.0, -1.0];
+        assert_eq!(Ranking::order(&progress, &finish), vec![1, 0, 2]);
+        assert_eq!(Ranking::ordinal(1), "1st");
+        assert_eq!(Ranking::ordinal(2), "2nd");
+        assert_eq!(Ranking::ordinal(3), "3rd");
+        assert_eq!(Ranking::ordinal(4), "4th");
+    }
+
+    #[test]
+    fn lap_tracker_counts_laps() {
+        let mut t = LapTracker::new(100, 4, 2);
+        for k in 0..4 { t.update(1.0, k * 25); }
+        assert_eq!(t.lap, 1);
+        for k in 0..4 { t.update(1.0, k * 25); }
+        assert_eq!(t.lap, 2);
+        for k in 0..4 { t.update(1.0, k * 25); }
+        assert!(t.is_finished);
+    }
 }

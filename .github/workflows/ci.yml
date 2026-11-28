@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: System dependencies
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libx11-dev libxi-dev libgl1-mesa-dev pkg-config
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --all-targets
+      - run: cargo test
+      - run: cargo clippy --all-targets
+
+  headless:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: System dependencies
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libx11-dev libxi-dev libgl1-mesa-dev pkg-config xvfb
+      - uses: Swatinem/rust-cache@v2
+      - name: Self-test (Xvfb)
+        run: |
+          mkdir -p /tmp/opencode
+          xvfb-run -a cargo run -- --self-test shots/selftest.json
+      - name: Screenshot (Xvfb)
+        run: xvfb-run -a cargo run -- --screenshot /tmp/metou.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: metou-qa
+          path: |
+            shots/selftest.json
+            /tmp/metou.png
+            /tmp/opencode/selftest-frame.png

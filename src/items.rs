@@ -159,3 +159,25 @@ impl Projectile {
     }
     pub fn is_shell(&self) -> bool { matches!(self.kind, ProjKind::Shell | ProjKind::RedShell | ProjKind::BlueShell) }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn item_ids_cycle_and_charges() {
+        assert_eq!(ItemType::from_i(0), ItemType::None);
+        assert_eq!(ItemType::from_i(15), ItemType::None);
+        assert_eq!(ItemType::from_i(1), ItemType::Mushroom);
+        assert_eq!(charges_for(ItemType::TripleShell), TRIPLE_CHARGES);
+        assert_eq!(charges_for(ItemType::BananaBunch), BUNCH_CHARGES);
+    }
+
+    #[test]
+    fn roll_stays_in_range() {
+        for i in 0..100 {
+            let t = roll((i as f32) / 100.0, 1 + i % 8, 8, false);
+            assert!(t != ItemType::None);
+        }
+    }
+}

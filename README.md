@@ -10,9 +10,10 @@ mechanics inspired by Mario Kart and Beach Buggy Racing. The port is the foundat
 procedurally generated circuits, eight racers, Mario Kart 64–style items and physics, and
 code-synthesized audio.
 
-> **Status: early port.** The single-race loop is playable. Menus, most game modes, track
-> hazards, presentation polish and online play are still being ported. See [TODO.md](TODO.md)
-> for the parity backlog and [MECHANICS.md](MECHANICS.md) for the new Metou mechanics.
+> **Status: early port with a shell.** Title/select, course intro, pause, settings, remapping and
+> gamepad support are in place; the single-race loop is playable. Full Grand Prix, Time Trial
+> ghosts, Battle, track hazards, presentation polish and online play are still being ported.
+> See [TODO.md](TODO.md) and [MECHANICS.md](MECHANICS.md).
 
 ![Green Hills starting grid](shots/now.png)
 
@@ -30,6 +31,8 @@ code-synthesized audio.
   shells, triple shells, star, lightning, fake item box and Boo, with a rank-weighted roulette.
 - **Seven AI opponents** — pure-pursuit steering, corner-speed limiting, stuck recovery,
   item use and difficulty-scaled rubber-banding.
+- **Front-end shell** — title screen with attract demo, select screen with a generated map
+  preview, three-cut course intro, pause menu, settings/remapping and gamepad support.
 - **Race flow** — 3-2-1-GO countdown, rocket start and false-start stall, ordered checkpoints,
   lap timing, live ranking and finish detection.
 - **Time Trial** — a solo run with a triple mushroom; saved records and ghosts are not ported yet.
@@ -39,10 +42,10 @@ code-synthesized audio.
 - **Deterministic QA paths** — fixed-step screenshot and self-test modes, with the self-test
   contract committed in `shots/selftest.json`.
 
-Not ported yet: title/select/attract screens, course intro, pause menu, results boards, the full
-Grand Prix cup, Time Trial records and ghosts, Battle mode, online play, Lakitu, traffic, trains,
-moles, snowmen, penguins, roadside scenery, the minimap, kart effects, music and the original
-GDScript test suite. The detailed list is in [TODO.md](TODO.md).
+Not ported yet: live 3D course/kart previews, results boards, the full Grand Prix cup, Time
+Trial records and ghosts, Battle mode, online play, Lakitu, traffic, trains, moles, snowmen,
+penguins, roadside scenery, the minimap, kart effects, music and the full original test suite.
+The detailed list is in [TODO.md](TODO.md).
 
 ## Controls
 
@@ -54,8 +57,13 @@ GDScript test suite. The detailed list is in [TODO.md](TODO.md).
 | `Space` / `Shift` | Hop into a drift; release for a mini-turbo |
 | `E` / `Enter` / `Ctrl` | Use the held item |
 | `Q` / `Backspace` | Use the held item backwards |
+| `Enter` | Confirm in menus / start a race |
+| `Esc` | Pause in a race; back/resume in menus |
+| Arrows / `WASD` | Navigate menus |
+| Gamepad | Left stick steer, triggers accelerate/brake, South item, East drift, Start pause |
 
-Pause and Esc are **not implemented** in the current build; close the window to quit.
+The select screen persists course, laps, CPU, engine, kart, mode and key bindings. Battle and
+Online are visible but locked until their epics land.
 
 ## Build and run
 
@@ -63,7 +71,7 @@ Requirements: a recent stable Rust toolchain (tested with 1.100) and a display s
 OpenGL. There is no engine to install — macroquad is a normal Cargo dependency.
 
 ```bash
-cargo run                    # debug build, 1280x720 resizable window
+cargo run                    # title screen, 1280x720 resizable window
 cargo run --release          # release build (opt-level 2)
 ```
 
@@ -73,7 +81,7 @@ directory.
 Examples:
 
 ```bash
-cargo run -- --time-trial --track 2 --engine 3 --laps 5 --no-audio
+cargo run -- --time-trial --track 2 --engine 3 --laps 5 --no-audio   # skips the menu
 cargo run -- --screenshot shots/now.png       # render 120 fixed-dt frames, write a PNG, exit
 cargo run -- --self-test shots/selftest.json  # run assertions, write JSON + a frame, exit
 ```
@@ -89,20 +97,28 @@ cargo run -- --self-test shots/selftest.json  # run assertions, write JSON + a f
 | `--weight N` | `1` | `0` Light, `1` Medium, `2` Heavy |
 | `--time-trial` | off | Solo Time Trial |
 | `--no-audio` | off | Disable audio |
+| `--verbose` | off | Log settings, gamepad and race transitions to stderr |
 | `--screenshot PATH` | — | Render 120 frames, export the last one, exit |
 | `--self-test PATH` | — | Run the regression probe and write the JSON result |
 
-Unknown flags are ignored and malformed numbers fall back to defaults.
+Race flags make the game skip the title/select screens and start directly. Unknown flags are
+ignored and malformed numbers fall back to defaults.
 
 ## Project layout
 
 ```
-src/main.rs     game loop, Game state, AI, race flow, rendering, HUD, CLI, self-test
+src/main.rs     app state machine, game loop, Game state, AI, rendering, HUD, CLI, self-test
+src/menu.rs     title/select/controls/pause overlays
+src/input.rs    keyboard + gilrs gamepad input and bindings
+src/save.rs     settings, config path and JSON persistence
+src/logging.rs  verbose logging
+src/ui.rs       scale, panels, centered text, map previews
 src/kart.rs     kart physics and mode state machine
 src/track.rs    track generator and spatial queries
 src/tracks.rs   four-track catalog and layout builders
 src/items.rs    item types, roulette, item holder, projectiles
 src/audio.rs    sound synthesis and WAV playback
+src/lib.rs      library surface for unit tests and benchmarks
 assets/         textures and the GO! clip
 shots/          committed screenshot and self-test evidence
 ```
@@ -112,17 +128,21 @@ agents.
 
 ## Testing and QA
 
-There is no `cargo test` suite yet. Verification currently means:
+Verification currently means:
 
 ```bash
 cargo check
+cargo test
+cargo clippy --all-targets
+cargo bench --no-run
 cargo run -- --self-test shots/selftest.json
 cargo run -- --screenshot shots/now.png
 ```
 
-The self-test and screenshot paths still create a window, so they need a display server (or
-Xvfb-like virtual display). The self-test also writes `/tmp/opencode/selftest-frame.png`
-unconditionally; create that directory first if it does not exist.
+CI runs the check/test/clippy jobs and an Xvfb self-test/screenshot job. The self-test and
+screenshot paths still create a window, so they need a display server (or Xvfb). The self-test
+also writes `/tmp/opencode/selftest-frame.png` unconditionally; create that directory first if it
+does not exist.
 
 ## Roadmap
 

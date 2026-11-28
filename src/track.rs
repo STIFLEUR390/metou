@@ -247,3 +247,32 @@ pub struct TrackLayout {
     pub jumps: Vec<f32>,
     pub mirror: bool,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resample_closes_and_keeps_spacing() {
+        let ctrl = [vec2(0.0, 0.0), vec2(60.0, 0.0), vec2(60.0, 60.0), vec2(0.0, 60.0)];
+        let (points, spacing) = resample_loop(&ctrl, 3.0);
+        assert!(points.len() > 8);
+        assert!(spacing > 0.0);
+        let first = points[0];
+        let last = *points.last().unwrap();
+        assert!((first - last).length() <= spacing + 0.1, "loop closes across the wrap");
+    }
+
+    #[test]
+    fn nearest_index_finds_own_point() {
+        let ctrl = [vec2(0.0, 0.0), vec2(60.0, 0.0), vec2(60.0, 60.0), vec2(0.0, 60.0)];
+        let (points, _) = resample_loop(&ctrl, 3.0);
+        let data = TrackData {
+            width: 10.0, spacing: 3.0, points: points.clone(), tangents: vec![Vec3::ZERO; points.len()],
+            count: points.len(), length: 0.0, pads: vec![], item_box_positions: vec![], hazard_positions: vec![],
+            water: vec![], ice: vec![], jumps: vec![], mirrored: false,
+        };
+        let idx = data.nearest_index(points[5], 5, 2);
+        assert_eq!(idx, 5);
+    }
+}

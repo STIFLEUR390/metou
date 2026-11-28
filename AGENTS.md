@@ -12,11 +12,11 @@ internals, and `TODO.md` is the parity backlog.
 
 ## Architecture & Data Flow
 
-Everything mutable lives in one `Game` struct (`src/main.rs:141`). Per frame:
+Everything mutable lives in one `Game` struct (`src/main.rs`). The front-end state machine is in `main.rs` + `menu.rs`; per frame:
 
 ```mermaid
 flowchart LR
-  IN["read_player_input()<br/>KartInput"] --> UP["Game::update(dt, input, play_sfx)"]
+  IN["InputHub::poll()<br/>KartInput"] --> UP["Game::update(dt, input, play_sfx)"]
   AI["AiDriver::decide()<br/>×7"] --> UP
   UP --> SURF["TrackData queries<br/>nearest_index / is_on_road / in_water / pad_at"]
   SURF --> STEP["KartPhysics::step() → yaw<br/>events set as ev_* flags"]
@@ -55,7 +55,7 @@ Keep new gameplay randomness on these stateful generators; never use `macroquad:
 
 | Path | Purpose |
 | --- | --- |
-| `src/` | All game code (6 modules; see Architecture & Data Flow). |
+| `src/` | Game code: `main.rs` (loop/state machine), `menu.rs`, `input.rs`, `save.rs`, `logging.rs`, `ui.rs`, plus the six simulation modules and `lib.rs` for tests/benches. |
 | `assets/` | Runtime textures/audio. Loaded: `kart.png`, `road.png`, `grass.png` (ground), `itembox.png`, `go.wav`. **Unused**: `sky.png`, `kart-original.png` (reference art). Missing files fail silently (`.ok()`), yielding an untextured/quieter build. |
 | `shots/` | Committed visual/behavior evidence: `now.png` (screenshot), `selftest.json` (self-test contract). |
 | `target/` | Cargo output. **Ignored by git**; never commit build artifacts. |
@@ -63,43 +63,50 @@ Keep new gameplay randomness on these stateful generators; never use `macroquad:
 ## Development Commands
 
 ```bash
-cargo check                                  # baseline: 0 errors, 54 warnings (mostly dead code)
+cargo check                                  # baseline: 0 errors, 51 warnings (mostly dead code)
+cargo test                                   # unit tests (save/track/kart/items/ranking)
+cargo clippy --all-targets                   # warnings are allowed; CI runs this
+cargo bench --no-run                         # compile the criterion bench
 cargo build                                  # debug binary at target/debug/metou
-cargo run                                    # play, 1280×720 resizable window
+cargo run                                    # title screen, 1280×720 resizable window
 cargo run --release                          # opt-level 2
 cargo run -- --time-trial --track 2 --engine 3 --laps 5 --no-audio
 cargo run -- --screenshot shots/now.png      # render 120 fixed-dt frames, export PNG, exit
 cargo run -- --self-test shots/selftest.json # run assertions, write JSON + /tmp/opencode/selftest-frame.png
 ```
 
-CLI flags (`parse_cli`, `main.rs:626`): `--screenshot PATH`, `--self-test PATH`, `--time-trial`,
+CLI flags (`parse_cli`): `--screenshot PATH`, `--self-test PATH`, `--time-trial`,
 `--track N` (wraps modulo the track count, currently 4), `--engine N` (0=50cc, 1=100cc, 2=150cc, 3=Extra/mirrored),
-`--difficulty N` (0=Easy, 1=Medium, 2=Hard), `--laps N`, `--weight N` (0=LIGHT, 1=MEDIUM, 2=HEAVY), `--no-audio`.
-Defaults are `--track 0 --engine 2 --difficulty 1 --laps 3 --weight 1`. Unknown flags are ignored; malformed
-numbers fall back to defaults rather than erroring.
+`--difficulty N` (0=Easy, 1=Medium, 2=Hard), `--laps N`, `--weight N` (0=LIGHT, 1=MEDIUM, 2=HEAVY), `--no-audio`,
+`--verbose`. Race flags set `direct = true` and skip the title/select screens. Defaults are `--track 0 --engine 2
+--difficulty 1 --laps 3 --weight 1`. Unknown flags are ignored; malformed numbers fall back to defaults.
 
 Gotchas:
 - A real display server is required (miniquad GL). Both `--screenshot` and `--self-test` still create a window and
   call `get_screen_data()`.
-- `run_self_test` writes `/tmp/opencode/selftest-frame.png` **unconditionally** (`main.rs:717`); create that directory or
-  the export fails silently (`let _ =`).
-- `Game::new` is always called with `with_graphics = true` (`main.rs:657`); the `false` branch exists but is unreachable.
+- `run_self_test` writes `/tmp/opencode/selftest-frame.png` **unconditionally**; create that directory or the export
+  fails silently (`let _ =`).
+- `Game::new` is always called with `with_graphics = true`; the `false` branch exists but is unreachable.
+- Interactive settings live in the platform config dir (`~/.config/metou/settings.json` on Linux) and are saved on
+  start/remap. `--screenshot`/`--self-test` bypass the menu and use fixed CLI settings.
 - Audio is skipped automatically in capture/self-test mode (`!capture_mode && !no_audio`).
 
 ## Code Conventions & Common Patterns
 
 - **Dense, non-idiomatic style is intentional**: multiple statements per line, `let`-chains, `use macroquad::prelude::*`.
   Edition 2021, stable Rust 1.100.0. Match the surrounding density; do not reformat.
-- **Module pattern**: `mod track; mod tracks; mod kart; mod items; mod audio;` in `main.rs:3`; cross-module imports use
-  `crate::…` (`kart.rs:3`). Only `main.rs` orchestrates; leaf modules never reference `Game`.
+- **Module pattern**: simulation modules (`track`, `tracks`, `kart`, `items`, `audio`) plus shell modules (`save`,
+  `logging`, `input`, `ui`, `menu`) declared in `main.rs`; cross-module imports use `crate::…`. Only `main.rs`
+  orchestrates `Game`; leaf modules never reference it. `lib.rs` exposes the simulation modules for tests/benches.
 - **Naming**: `SCREAMING_SNAKE_CASE` for tuned constants ported from GDScript (`MUSHROOM_BOOST_TIME`, `AI_SPECS`,
   `GRID_SLOTS`); `PascalCase` types; predicates `is_*` / `is_*_active`; mutators `apply_*`; projectile factories
   `Projectile::make_*`; geometry `*_at(i)`, `*_of(i)`; per-frame event flags prefixed `ev_`.
 - **Port traceability**: keep the `// <upstream>.gd` comments. Public tuning constants belong in the module header with
   the source named; local constants live inside `impl` blocks (e.g. `AiDriver::STUCK_TIME`).
-- **Error handling**: game code is infallible by design — optional assets via `.ok()`, parse failures via
-  `unwrap_or(default)`, ordering via `partial_cmp(...).unwrap_or(Equal)`. The only `expect` is the self-test JSON write
-  (`main.rs:719`). Do not introduce `Result` plumbing into the frame loop.
+- **Error handling**: the frame loop is infallible by design — optional assets via `.ok()`, parse failures via
+  `unwrap_or(default)`, ordering via `partial_cmp(...).unwrap_or(Equal)`. Settings I/O returns `SaveError` at the
+  boundary (`save.rs`) and is logged; the only `expect` left is the self-test JSON write. Do not introduce `Result`
+  plumbing into the frame loop.
 - **State ownership**: each behavior owns its timers (`RaceStart`, `LapTracker`, `ItemHolder`, `KartPhysics`).
   `Game::update` is a long imperative sequence of passes: inputs → surfaces → per-kart physics → bumps → boxes → items →
   projectiles → draft → rubber band → ranking → finish. Add new mechanics as a pass in that order, not inside render.
@@ -121,31 +128,34 @@ only one race is played. `lakitu_*` timers and `item_boxes_respawn` are unused. 
 
 ## Runtime/Tooling Preferences
 
-- **Toolchain**: stable Rust / Cargo only; no `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, CI, Makefile,
-  justfile, or shell scripts. `cargo fmt`/`clippy` are not part of the workflow — do not reformat the codebase.
-- **Dependencies are locked to two crates.** No `serde` (self-test JSON is `format!`-built), no `rand`, no `image`.
-  Adding a dependency is a design change: prefer the std/macroquad primitives already in use.
+- **Toolchain**: stable Rust / Cargo only; no `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, Makefile or
+  justfile. CI lives in `.github/workflows/ci.yml` and runs check/test/clippy + an Xvfb self-test job. `cargo fmt` is
+  not part of the workflow — do not reformat the codebase.
+- **Dependencies**: `macroquad`, `miniquad`, `serde`, `serde_json`, `directories`, `gilrs`; `criterion` is a dev
+  dependency. Adding another dependency is a design change: prefer the std/macroquad primitives already in use.
 - **`macroquad` API only** for platform/IO (`load_texture`, `load_sound_from_bytes`, `get_screen_data`, `export_png`).
   Keep the code portable to macroquad's other targets; no OS-specific `cfg` code exists today.
 - **Git hygiene**: the public history contains source, assets, `shots/` and docs only. `.gitignore` excludes
   `/target/`, `/tools/gdre*` and `/original.pck`. Never run `git add -A` / `git add .`; stage explicit paths,
   and never commit build artifacts or reference binaries.
-- **Warning baseline is exactly 54** (dead code, unused ported fields). A change should not add new warnings;
-  `cargo check` must stay at 0 errors.
+- **Warning baseline is 51** (dead code, unused ported fields). A change should not add new warnings; `cargo check`
+  must stay at 0 errors.
 - **Runtime assets are resolved relative to the process CWD**, so run from the repo root (`cargo run` does this).
 
 ## Testing & QA
 
-- **No test suite exists**: no `tests/`, no `#[test]`, no test dependency. Verification is `cargo check` plus the
-  built-in runtime probes below. Do not claim test coverage.
-- **Self-test** (`run_self_test`, `main.rs:695`) is the regression harness: it runs 220 frames of countdown, 120 frames of
-  throttle, force-gives a mushroom and asserts a boost/speed increase, then renders one frame and writes the step JSON.
-  The committed contract is `{"version":1,"steps":[{step,passed,detail}]}` with steps `move`, `act`, `hud`.
+- **Unit tests exist** for settings, track resampling, kart physics, items and ranking (`cargo test`). CI runs them
+  plus the runtime probes below. There is no integration suite yet; do not overstate coverage.
+- **Self-test** (`run_self_test`) is the regression harness: it runs 220 frames of countdown, 120 frames of throttle,
+  force-gives a mushroom, asserts a boost/speed increase, checks the settings JSON round-trip, then renders one frame
+  and writes the step JSON. The contract is `{"version":1,"steps":[{step,passed,detail}]}` with steps `move`, `act`,
+  `hud`, `save`.
   Run `cargo run -- --self-test shots/selftest.json` and diff against the committed file.
 - **Screenshot QA**: `cargo run -- --screenshot shots/now.png` renders exactly 120 frames at `1/60` s with audio off.
   Use it to prove rendering changes; compare `shots/now.png`.
 - **Manual smoke test**: drive with `W/S` (or ↑/↓), `A/D` (or ←/→), `Space`/`Shift` drift, `E`/`Enter`/`Ctrl` item,
   `Q`/`Backspace` item backwards. Check the HUD lap/time/speed/place/item and the countdown → GO transition.
-  Esc and pause are **not implemented** — the HUD's "Esc pause" hint is stale; close the window to quit.
+  Esc opens the pause menu (CONTINUE / RETRY / COURSE CHANGE / QUIT); Esc again resumes. The title/select screens
+  use arrows/WASD to navigate and Enter to confirm.
 - **When changing behavior**, keep determinism: fixed seeds, fixed `dt` in capture paths, and no wall-clock input in
   `Game::update`. New assertions should extend the step schema in `shots/selftest.json` rather than replacing it.

@@ -10,6 +10,7 @@ existing `// <upstream>.gd` comments when porting so behaviour stays traceable.
 
 ## Current baseline
 
+- Front-end shell: title/attract, select, course intro, pause, settings/remap, gamepad.
 - Four tracks, eight racers (seven AI), 50/100/150cc and mirrored Extra class.
 - Arcade physics: drift/mini-turbo, boost, star, Boo, shrink, stall, slipstream, bumps,
   off-road, ice grip, ramps, water rescue.
@@ -18,26 +19,26 @@ existing `// <upstream>.gd` comments when porting so behaviour stays traceable.
 - Time Trial: solo run with a triple mushroom (records and ghosts missing).
 - HUD: lap, time, speed, place, item, countdown, finish.
 - Procedural sound effects; one prerendered `go.wav`.
-- Fixed-step screenshot and self-test probes.
+- CI, unit tests, benchmark harness, fixed-step screenshot and self-test probes.
 
 ## M1 — Product shell
 
-- [ ] **Title screen and attract demo** (`scripts/menu.gd`, `scripts/attract.gd`):
-      logo, PRESS ENTER, CPU demo lapping the highlighted course, camera hopping between karts,
-      course rotation every 15 s.
-- [ ] **Select screen**: course list with generated map previews, live course picture,
-      blurb, laps, CPU difficulty, engine class, kart weight, mode tabs, kart portrait,
-      cursor/focus behaviour and keyboard shortcuts.
-- [ ] **Course intro** (`scripts/course_intro.gd`): three fly-over cuts, name card, HUD hidden
+- [x] **Title screen and attract demo (v1)** (`scripts/menu.gd`, `scripts/attract.gd`):
+      logo, PRESS ENTER, CPU demo laps behind it. Remaining: camera hopping and 15 s course rotation.
+- [x] **Select screen (v1)**: course list, generated map preview, blurb, laps, CPU,
+      engine, kart, mode and controls rows. Remaining: live 3D course picture and kart portrait.
+- [x] **Course intro** (`scripts/course_intro.gd`): three fly-over cuts, name card, HUD hidden
       until the intro ends, Enter/throttle skip.
-- [ ] **Pause menu** (`scripts/pause_menu.gd`): freeze the simulation and clock, CONTINUE /
+- [x] **Pause menu** (`scripts/pause_menu.gd`): freeze the simulation and clock, CONTINUE /
       RETRY / COURSE CHANGE / QUIT, Esc resume.
 - [ ] **Results boards** (`scripts/race_results.gd`, HUD): race, Grand Prix, Time Trial and
       Battle variants, animated rows, points, trophy, prompts.
-- [ ] **Mode selection and routing**: Single Race, Grand Prix, Time Trial, Battle, Online.
-- [ ] **Input parity**: menu cursor, gamepad support, remapping and dead zones.
-- [ ] **Responsive UI**: scale with the window, MSAA, safe margins, no clipped HUD at 720p/4K.
-- [ ] **Persist settings**: player name, last mode/class/track, audio volumes, controls.
+- [x] **Mode selection and routing (v1)**: Single Race, Grand Prix and Time Trial start;
+      Battle and Online are selectable but explicitly locked until their epics land.
+- [x] **Input parity (v1)**: menu cursor, gilrs gamepad, dead zones and keyboard remapping.
+- [x] **Responsive UI (v1)**: UI scale, 4x MSAA and scaled HUD/menu.
+- [x] **Persist settings**: player name, last mode/class/track, audio volumes and controls in
+      the platform config dir.
 
 ## M2 — Game modes
 
