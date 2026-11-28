@@ -34,7 +34,8 @@ code-synthesized audio.
 - **Front-end shell** — title screen with attract demo, select screen with a generated map
   preview, three-cut course intro, pause menu, settings/remapping and gamepad support.
 - **Race flow** — 3-2-1-GO countdown, rocket start and false-start stall, ordered checkpoints,
-  lap timing, live ranking and finish detection.
+  lap timing, live ranking, finish lock and a race results board.
+- **Grand Prix v1** — four-track cup, 9/6/3/1 points, rank-out/retry, final standings and trophy mark.
 - **Time Trial** — a solo run with a triple mushroom; saved records and ghosts are not ported yet.
 - **HUD** — lap, race/lap time, speed, place, held item, countdown and finish banner.
 - **Procedural sound** — every effect is synthesized as f32 samples and loaded as WAV bytes;
@@ -96,6 +97,7 @@ cargo run -- --self-test shots/selftest.json  # run assertions, write JSON + a f
 | `--laps N` | `3` | Lap count |
 | `--weight N` | `1` | `0` Light, `1` Medium, `2` Heavy |
 | `--time-trial` | off | Solo Time Trial |
+| `--grand-prix` | off | Four-race Grand Prix cup |
 | `--no-audio` | off | Disable audio |
 | `--verbose` | off | Log settings, gamepad and race transitions to stderr |
 | `--screenshot PATH` | — | Render 120 frames, export the last one, exit |

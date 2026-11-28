@@ -52,12 +52,12 @@ existing `// <upstream>.gd` comments when porting so behaviour stays traceable.
 
 ### Grand Prix
 
-- [ ] Advance the cup through all four tracks instead of one race.
-- [ ] Award Mario Kart 64 points (9 / 6 / 3 / 1) after each race.
-- [ ] Keep standings in `totals`, `race_index` and `order`; render the cup table.
-- [ ] Implement rank-out: 5th or worse scores nothing and retries the same race.
-- [ ] Carry finishing order into the next race's grid; player starts 8th only in race 1.
-- [ ] Trophy presentation and cup completion state (`scripts/grand_prix.gd`).
+- [x] Advance the cup through all four tracks instead of one race.
+- [x] Award Mario Kart 64 points (9 / 6 / 3 / 1) after each race.
+- [x] Keep standings in `totals` / `race_index`; render the race points and final cup table.
+- [x] Implement rank-out: 5th or worse scores nothing and retries the same race.
+- [ ] Carry finishing order into the next race's grid; player starts 8th only in race 1. (`order` still unused)
+- [x] Trophy presentation and cup completion state (v1 text/mark).
 
 ### Time Trial
 

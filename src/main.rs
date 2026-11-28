@@ -150,6 +150,7 @@ struct Game {
     totals: Vec<i32>, race_index: usize, order: Vec<usize>, // grand prix
     lakitu_wrong_time: f32, lakitu_sign_timer: f32, lakitu_flag_timer: f32,
     item_boxes_respawn: f32, elapsed: f32, rng: u64, intro_time: f32, intro_done: bool, race_mode: save::RaceMode,
+    race_points: Vec<i32>, points_awarded: bool, cup_total: usize,
     road_mesh: Mesh, ground_mesh: Mesh, kart_tex: Option<Texture2D>, road_tex: Option<Texture2D>, ground_tex: Option<Texture2D>, item_tex: Option<Texture2D>,
     sfx: SoundBank,
 }
@@ -259,6 +260,7 @@ impl Game {
         Game { data, karts, holders, items, projectiles, race_start: { race_start.pending_go = false; race_start }, time_trial, track_index, engine_index, difficulty, laps, weight_class,
             results_shown: false, finish_timer: 0.0, finish_played: false, grand_prix: race_mode == save::RaceMode::GrandPrix, place: 1, totals: vec![0; RACER_COUNT], race_index: 0, order: (0..4).collect(),
             lakitu_wrong_time: 0.0, lakitu_sign_timer: 0.0, lakitu_flag_timer: 0.0, item_boxes_respawn: 0.0, elapsed: 0.0, rng: 0x12345678, intro_time: 0.0, intro_done: false, race_mode,
+            race_points: vec![0; RACER_COUNT], points_awarded: false, cup_total: 4,
             road_mesh, ground_mesh, kart_tex, road_tex, ground_tex, item_tex, sfx }
     }
 
@@ -440,7 +442,7 @@ impl Game {
         if self.karts[0].tracker.is_finished {
             if !self.finish_played { self.finish_played = true; events.push("finish"); }
             self.finish_timer += delta;
-            if !self.results_shown && self.finish_timer >= RESULTS_DELAY { self.results_shown = true; }
+            if !self.results_shown && self.finish_timer >= RESULTS_DELAY { self.results_shown = true; self.award_points(); }
         }
 
         if play_sfx { for e in events { self.sfx.play(e); } }
@@ -609,6 +611,16 @@ impl Game {
     }
 
     // ---------- HUD ----------
+    fn award_points(&mut self) {
+        if self.points_awarded || !self.grand_prix { return; }
+        self.points_awarded = true;
+        let order = self.finish_order();
+        for (place, id) in order.iter().enumerate() {
+            if place >= POINTS.len() { break; }
+            self.race_points[*id] = POINTS[place];
+            self.totals[*id] += POINTS[place];
+        }
+    }
     fn finish_order(&self) -> Vec<usize> {
         let mut progresses = Vec::new(); let mut finish_times = Vec::new();
         for k in &self.karts {
@@ -629,11 +641,12 @@ impl Game {
         let rim = Color::new(0.85, 0.65, 0.15, 1.0);
         let info = tracks::info(self.track_index);
         // Lap/time panel
-        let p = Rect::new(18.0 * s, 16.0 * s, 220.0 * s, 74.0 * s);
+        let p = Rect::new(18.0 * s, 16.0 * s, 220.0 * s, if self.grand_prix { 100.0 * s } else { 74.0 * s });
         ui::panel(p, panel, rim);
         let lap_text = if kart.tracker.lap == 0 { "READY".to_string() } else { format!("LAP {}/{}", kart.tracker.lap.min(kart.tracker.total_laps), kart.tracker.total_laps) };
         draw_text(&lap_text, p.x + 12.0 * s, p.y + 28.0 * s, 24.0 * s, GOLD);
         draw_text(&format!("{}   {}", format_time(kart.tracker.race_time), format_time(kart.tracker.lap_time)), p.x + 12.0 * s, p.y + 56.0 * s, 18.0 * s, WHITE);
+        if self.grand_prix { draw_text(&format!("RACE {} / {}", self.race_index + 1, self.cup_total), p.x + 12.0 * s, p.y + 88.0 * s, 14.0 * s, Color::new(1.0, 0.85, 0.4, 1.0)); }
         // Place
         if !self.time_trial { let place = format!("{} / {}", Ranking::ordinal(self.place), self.karts.len()); draw_text(&place, screen_width() - measure_text(&place, None, (24.0 * s) as u16, 1.0).width - 20.0 * s, 34.0 * s, 24.0 * s, GOLD); }
         // Minimap
@@ -669,7 +682,8 @@ impl Game {
         ui::dim(0.45);
         let panel = Rect::new(screen_width() * 0.5 - 330.0 * s, screen_height() * 0.12, 660.0 * s, 560.0 * s);
         ui::panel(panel, Color::new(0.03, 0.05, 0.1, 0.96), Color::new(0.85, 0.65, 0.15, 1.0));
-        ui::text_center("RESULTS", panel.y + 48.0 * s, 32.0 * s, GOLD);
+        let title = if self.grand_prix { format!("RESULTS — RACE {} / {}", self.race_index + 1, self.cup_total) } else { "RESULTS".to_string() };
+        ui::text_center(&title, panel.y + 48.0 * s, 32.0 * s, GOLD);
         let order = self.finish_order();
         for (row, id) in order.iter().enumerate() {
             let k = &self.karts[*id];
@@ -682,6 +696,7 @@ impl Game {
             let time = if k.tracker.is_finished { format_time(k.tracker.race_time) } else { "--:--.---".to_string() };
             let tw = measure_text(&time, None, (20.0 * s) as u16, 1.0).width;
             draw_text(&time, panel.x + panel.w - 30.0 * s - tw, y, 20.0 * s, color);
+            if self.grand_prix { let pts = format!("+{}", self.race_points[*id]); let pw = measure_text(&pts, None, (18.0 * s) as u16, 1.0).width; draw_text(&pts, panel.x + panel.w - 110.0 * s - tw - pw, y, 18.0 * s, GOLD); }
         }
         ui::text_center("Enter: race again    Esc: pause menu", panel.y + panel.h - 24.0 * s, 17.0 * s, Color::new(1.0, 1.0, 1.0, 0.7));
     }
@@ -723,7 +738,7 @@ fn draw_cylinder_rot(center: Vec3, r: f32, _w: f32, _heading: f32, color: Color)
 
 // ---------- CLI + main loop ----------
 struct Cli {
-    screenshot: Option<String>, self_test: Option<String>, time_trial: bool,
+    screenshot: Option<String>, self_test: Option<String>, time_trial: bool, grand_prix: bool,
     track: usize, engine: usize, difficulty: usize, laps: u32, weight: usize,
     no_audio: bool, verbose: bool, direct: bool,
 }
@@ -731,7 +746,7 @@ struct Cli {
 fn parse_cli() -> Cli {
     let d = Settings::default();
     let mut c = Cli {
-        screenshot: None, self_test: None, time_trial: false,
+        screenshot: None, self_test: None, time_trial: false, grand_prix: false,
         track: d.track, engine: d.engine, difficulty: d.difficulty, laps: d.laps, weight: d.weight,
         no_audio: false, verbose: false, direct: false,
     };
@@ -741,6 +756,7 @@ fn parse_cli() -> Cli {
             "--screenshot" => { i += 1; c.screenshot = args.get(i).cloned(); }
             "--self-test" => { i += 1; c.self_test = args.get(i).cloned(); }
             "--time-trial" => { c.time_trial = true; c.direct = true; }
+            "--grand-prix" => { c.grand_prix = true; c.direct = true; }
             "--track" => { i += 1; c.track = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(d.track); c.direct = true; }
             "--engine" => { i += 1; c.engine = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(d.engine); c.direct = true; }
             "--difficulty" => { i += 1; c.difficulty = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(d.difficulty); c.direct = true; }
@@ -759,9 +775,20 @@ fn window_conf() -> Conf {
     Conf { window_title: "Metou".to_owned(), window_width: 1280, window_height: 720, window_resizable: true, sample_count: 4, high_dpi: true, ..Default::default() }
 }
 
+struct Cup { totals: Vec<i32>, race_index: usize, names: Vec<&'static str> }
+impl Cup {
+    fn new() -> Self { Cup { totals: vec![0; RACER_COUNT], race_index: 0, names: RACER_NAMES.to_vec() } }
+    fn player_place(&self) -> usize {
+        let mut ids: Vec<usize> = (0..self.names.len()).collect();
+        ids.sort_by(|a, b| self.totals[*b].cmp(&self.totals[*a]));
+        ids.iter().position(|id| self.names[*id] == "YOU").unwrap_or(0) + 1
+    }
+}
+
 struct App {
     screen: Screen,
     settings: Settings,
+    cup: Option<Cup>,
     select_row: usize,
     controls_row: usize,
     pause_row: usize,
@@ -773,7 +800,7 @@ struct App {
 
 impl App {
     fn new(settings: Settings) -> Self {
-        App { screen: Screen::Title, settings, select_row: 0, controls_row: 0, pause_row: 0, rebinding: false, message: String::new(), message_t: 0.0, needs_race: false }
+        App { screen: Screen::Title, settings, cup: None, select_row: 0, controls_row: 0, pause_row: 0, rebinding: false, message: String::new(), message_t: 0.0, needs_race: false }
     }
 
     fn notify(&mut self, text: impl Into<String>) { self.message = text.into(); self.message_t = 2.4; }
@@ -798,13 +825,21 @@ impl App {
         }
         self.settings = self.settings.clone().normalized();
         if let Err(e) = save::save(&self.settings) { logging::warn(format!("could not save settings: {e}")); }
+        self.cup = if self.settings.mode == save::RaceMode::GrandPrix { Some(Cup::new()) } else { None };
         self.needs_race = true;
     }
 }
 
-async fn new_game(settings: &Settings, no_audio: bool) -> Game {
+async fn new_game(settings: &Settings, no_audio: bool, cup: Option<&Cup>) -> Game {
     let sfx = SoundBank::load(!no_audio).await;
-    Game::new(settings.track, settings.engine, settings.difficulty, settings.laps, settings.weight, settings.mode.time_trial(), settings.mode, sfx, true).await
+    let track = cup.map(|c| c.race_index).unwrap_or(settings.track);
+    let mut g = Game::new(track, settings.engine, settings.difficulty, settings.laps, settings.weight, settings.mode.time_trial(), settings.mode, sfx, true).await;
+    if let Some(c) = cup {
+        g.totals = c.totals.clone();
+        g.race_index = c.race_index;
+        g.cup_total = 4;
+    }
+    g
 }
 
 #[macroquad::main(window_conf)]
@@ -817,6 +852,7 @@ async fn main() {
         settings.track = cli.track; settings.engine = cli.engine; settings.difficulty = cli.difficulty;
         settings.laps = cli.laps; settings.weight = cli.weight;
         if cli.time_trial { settings.mode = save::RaceMode::TimeTrial; }
+        if cli.grand_prix { settings.mode = save::RaceMode::GrandPrix; }
         settings = settings.normalized();
     }
     logging::info(format!("mode {} track {} engine {} laps {}", settings.mode.label(), settings.track, settings.engine, settings.laps));
@@ -855,7 +891,7 @@ async fn main() {
     if cli.direct {
         app.needs_race = true; app.screen = Screen::Intro;
     } else {
-        let mut g = new_game(&app.settings, cli.no_audio).await;
+        let mut g = new_game(&app.settings, cli.no_audio, None).await;
         g.finish_intro();
         attract = Some(g);
         logging::info("attract game ready");
@@ -868,7 +904,7 @@ async fn main() {
         if app.message_t > 0.0 { app.message_t -= dt; if app.message_t <= 0.0 { app.message.clear(); } }
         if app.needs_race {
             logging::info("starting race");
-            game = Some(new_game(&app.settings, cli.no_audio).await);
+            game = Some(new_game(&app.settings, cli.no_audio, app.cup.as_ref()).await);
             app.needs_race = false;
             app.screen = Screen::Intro;
         }
@@ -938,7 +974,18 @@ async fn main() {
             }
             Screen::Race => {
                 if let Some(g) = game.as_mut() {
-                    if g.karts[0].tracker.is_finished && g.results_shown && frame.menu.confirm { app.needs_race = true; }
+                    if g.karts[0].tracker.is_finished && g.results_shown && frame.menu.confirm {
+                        if g.grand_prix {
+                            let place = g.place;
+                            if let Some(cup) = app.cup.as_mut() {
+                                cup.totals = g.totals.clone();
+                                cup.race_index = g.race_index;
+                                if place > 4 { app.notify("RANK OUT — retry the race"); app.needs_race = true; }
+                                else if cup.race_index + 1 >= 4 { app.screen = Screen::Cup; }
+                                else { cup.race_index += 1; app.needs_race = true; }
+                            }
+                        } else { app.needs_race = true; }
+                    }
                     else if frame.menu.pause { app.screen = Screen::Paused; app.pause_row = 0; }
                     else {
                         let speed_ratio = g.karts[0].model.speed.abs() / g.karts[0].model.max_speed.max(0.001);
@@ -949,6 +996,10 @@ async fn main() {
                         g.hud(&g.karts[0].clone(), !cli.no_audio);
                     }
                 }
+            }
+            Screen::Cup => {
+                if let Some(c) = app.cup.as_ref() { menu::draw_cup(&c.names, &c.totals, c.player_place()); }
+                if frame.menu.confirm || frame.menu.back { app.screen = Screen::Select; }
             }
             Screen::Paused => {
                 if let Some(g) = game.as_ref() {
@@ -1001,17 +1052,27 @@ async fn run_self_test(game: &mut Game, path: &str) {
     // render evidence
     let img = get_screen_data(); let _ = img.export_png("/tmp/opencode/selftest-frame.png");
     let save_ok = save::roundtrip_ok();
-    let steps = serde_json_steps(moved, acted, hud_ok, moved_dist, save_ok);
+    let results_ok = {
+        game.karts[0].tracker.is_finished = true;
+        game.results_shown = true;
+        game.grand_prix = true;
+        game.award_points();
+        let k = game.karts[0].clone();
+        game.hud(&k, false);
+        game.totals.iter().sum::<i32>() == 19
+    };
+    let steps = serde_json_steps(moved, acted, hud_ok, moved_dist, save_ok, results_ok);
     std::fs::write(path, steps).expect("write self-test json");
 }
 
-fn serde_json_steps(moved: bool, acted: bool, hud: bool, dist: f32, save_ok: bool) -> String {
+fn serde_json_steps(moved: bool, acted: bool, hud: bool, dist: f32, save_ok: bool, results_ok: bool) -> String {
     format!("{{\"version\":1,\"steps\":[\
         {{\"step\":\"move\",\"passed\":{},\"detail\":\"walked {:.1} m forward\"}},\
         {{\"step\":\"act\",\"passed\":{},\"detail\":\"used item / main action\"}},\
         {{\"step\":\"hud\",\"passed\":{},\"detail\":\"lap, time, speed, item, place drawn\"}},\
-        {{\"step\":\"save\",\"passed\":{},\"detail\":\"settings JSON round-trip\"}}\
-    ]}}", moved, dist, acted, hud, save_ok)
+        {{\"step\":\"save\",\"passed\":{},\"detail\":\"settings JSON round-trip\"}},\
+        {{\"step\":\"points\",\"passed\":{},\"detail\":\"race results and 9/6/3/1 points drawn\"}}\
+    ]}}", moved, dist, acted, hud, save_ok, results_ok)
 }
 
 #[cfg(test)]
@@ -1029,6 +1090,15 @@ mod tests {
         assert_eq!(Ranking::ordinal(2), "2nd");
         assert_eq!(Ranking::ordinal(3), "3rd");
         assert_eq!(Ranking::ordinal(4), "4th");
+    }
+
+    #[test]
+    fn cup_place_tracks_points() {
+        let mut cup = Cup::new();
+        cup.totals[0] = 19;
+        assert_eq!(cup.player_place(), 1);
+        cup.totals[1] = 25;
+        assert_eq!(cup.player_place(), 2);
     }
 
     #[test]

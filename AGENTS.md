@@ -63,7 +63,7 @@ Keep new gameplay randomness on these stateful generators; never use `macroquad:
 ## Development Commands
 
 ```bash
-cargo check                                  # baseline: 0 errors, 51 warnings (mostly dead code)
+cargo check                                  # baseline: 0 errors, 50 warnings (mostly dead code)
 cargo test                                   # unit tests (save/track/kart/items/ranking)
 cargo clippy --all-targets                   # warnings are allowed; CI runs this
 cargo bench --no-run                         # compile the criterion bench
@@ -75,7 +75,7 @@ cargo run -- --screenshot shots/now.png      # render 120 fixed-dt frames, expor
 cargo run -- --self-test shots/selftest.json # run assertions, write JSON + /tmp/opencode/selftest-frame.png
 ```
 
-CLI flags (`parse_cli`): `--screenshot PATH`, `--self-test PATH`, `--time-trial`,
+CLI flags (`parse_cli`): `--screenshot PATH`, `--self-test PATH`, `--time-trial`, `--grand-prix`,
 `--track N` (wraps modulo the track count, currently 4), `--engine N` (0=50cc, 1=100cc, 2=150cc, 3=Extra/mirrored),
 `--difficulty N` (0=Easy, 1=Medium, 2=Hard), `--laps N`, `--weight N` (0=LIGHT, 1=MEDIUM, 2=HEAVY), `--no-audio`,
 `--verbose`. Race flags set `direct = true` and skip the title/select screens. Defaults are `--track 0 --engine 2
@@ -121,10 +121,10 @@ Gotchas:
 
 ## Known Port Gaps
 
-See `TODO.md` for the full parity backlog. Do not assume these work: Grand Prix points aggregation is
-scaffolding — `grand_prix`, `POINTS`, `totals`, `race_index`, `order` are initialized and never advanced;
-only one race is played. `lakitu_*` timers and `item_boxes_respawn` are unused. `Game::render`'s
-`cam_target` and `hud`'s `sfx_on` args are unused.
+See `TODO.md` for the full parity backlog. Grand Prix v1 now advances four tracks, awards 9/6/3/1,
+rank-outs/retries and shows the cup table; grid carry-over (`order`) and trophy art remain.
+`lakitu_*` timers and `item_boxes_respawn` are unused. `Game::render`'s `cam_target` and `hud`'s
+`sfx_on` args are unused.
 
 ## Runtime/Tooling Preferences
 
@@ -138,7 +138,7 @@ only one race is played. `lakitu_*` timers and `item_boxes_respawn` are unused. 
 - **Git hygiene**: the public history contains source, assets, `shots/` and docs only. `.gitignore` excludes
   `/target/`, `/tools/gdre*` and `/original.pck`. Never run `git add -A` / `git add .`; stage explicit paths,
   and never commit build artifacts or reference binaries.
-- **Warning baseline is 51** (dead code, unused ported fields). A change should not add new warnings; `cargo check`
+- **Warning baseline is 50** (dead code, unused ported fields). A change should not add new warnings; `cargo check`
   must stay at 0 errors.
 - **Runtime assets are resolved relative to the process CWD**, so run from the repo root (`cargo run` does this).
 

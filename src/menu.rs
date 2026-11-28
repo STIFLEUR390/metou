@@ -8,7 +8,7 @@ use crate::tracks;
 use crate::ui;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Screen { Title, Select, Controls, Intro, Race, Paused }
+pub enum Screen { Title, Select, Controls, Intro, Race, Paused, Cup }
 
 pub const SELECT_ROWS: usize = 8;
 pub const PAUSE_ROWS: [&str; 4] = ["CONTINUE", "RETRY", "COURSE CHANGE", "QUIT"];
@@ -101,4 +101,32 @@ pub fn draw_pause(row: usize) {
         ui::text_center(name, y, 22.0 * s, color);
     }
     ui::text_center("Esc: resume", panel.y + panel.h - 24.0 * s, 16.0 * s, Color::new(1.0, 1.0, 1.0, 0.6));
+}
+
+
+pub fn draw_cup(names: &[&str], totals: &[i32], player_place: usize) {
+    let s = ui::scale();
+    ui::dim(0.55);
+    let panel = Rect::new(screen_width() * 0.5 - 330.0 * s, screen_height() * 0.12, 660.0 * s, 560.0 * s);
+    ui::panel(panel, Color::new(0.03, 0.05, 0.1, 0.96), Color::new(0.85, 0.65, 0.15, 1.0));
+    ui::text_center("CUP COMPLETE", panel.y + 52.0 * s, 34.0 * s, Color::new(0.95, 0.75, 0.2, 1.0));
+    let mut order: Vec<usize> = (0..names.len()).collect();
+    order.sort_by(|a, b| totals[*b].cmp(&totals[*a]));
+    for (row, id) in order.iter().enumerate() {
+        let y = panel.y + 110.0 * s + row as f32 * 42.0 * s;
+        let highlight = row + 1 == player_place;
+        if highlight { ui::row_highlight(Rect::new(panel.x + 18.0 * s, y - 26.0 * s, panel.w - 36.0 * s, 36.0 * s), Color::new(0.85, 0.65, 0.15, 0.18)); }
+        let color = if highlight { Color::new(1.0, 0.85, 0.3, 1.0) } else { Color::new(0.92, 0.92, 0.88, 1.0) };
+        draw_text(&format!("{}", row + 1), panel.x + 30.0 * s, y, 20.0 * s, color);
+        draw_text(names[*id], panel.x + 70.0 * s, y, 20.0 * s, color);
+        let pts = format!("{} pts", totals[*id]);
+        let w = measure_text(&pts, None, (20.0 * s) as u16, 1.0).width;
+        draw_text(&pts, panel.x + panel.w - 30.0 * s - w, y, 20.0 * s, color);
+    }
+    // Simple trophy mark.
+    let tx = panel.x + panel.w * 0.5; let ty = panel.y + panel.h - 110.0 * s;
+    draw_rectangle(tx - 26.0 * s, ty - 28.0 * s, 52.0 * s, 34.0 * s, Color::new(0.95, 0.75, 0.2, 1.0));
+    draw_rectangle(tx - 16.0 * s, ty + 6.0 * s, 32.0 * s, 10.0 * s, Color::new(0.75, 0.55, 0.12, 1.0));
+    draw_rectangle(tx - 34.0 * s, ty + 16.0 * s, 68.0 * s, 8.0 * s, Color::new(0.95, 0.75, 0.2, 1.0));
+    ui::text_center("Enter: select course    Esc: title", panel.y + panel.h - 18.0 * s, 17.0 * s, Color::new(1.0, 1.0, 1.0, 0.7));
 }
