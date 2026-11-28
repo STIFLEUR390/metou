@@ -1,8 +1,9 @@
-# GoKart Rust Port — Roadmap
+# Metou — Roadmap
 
 This file tracks the work needed to reach parity with the original Godot 4 project
-(`GoKart 0.0.2`). The current Rust build is a playable single-race slice; the original is a
-complete game with menus, cups, battle mode, ghosts, hazards and online play.
+(`GoKart 0.0.2`) and then grow Metou's own mechanics. The current Rust build is a playable
+single-race slice; the original is a complete game with menus, cups, battle mode, ghosts,
+hazards and online play. New mechanics are analysed in [MECHANICS.md](MECHANICS.md).
 
 Upstream references below are GDScript filenames in the original Godot project. Keep the
 existing `// <upstream>.gd` comments when porting so behaviour stays traceable.

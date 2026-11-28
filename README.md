@@ -1,17 +1,18 @@
-# GoKart — Rust port
+# Metou — arcade kart racer
 
 [![Rust](https://img.shields.io/badge/rust-1.100%2B-orange)](https://www.rust-lang.org/)
 [![macroquad](https://img.shields.io/badge/macroquad-0.4-purple)](https://macroquad.rs/)
 [![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
 
-A Rust + [macroquad](https://macroquad.rs) port of the Godot 4 arcade kart racer
-[GoKart](https://github.com/AgentiLoop/GoKart). The goal is a faithful, single-binary
-reimplementation: four procedurally generated circuits, eight racers, Mario Kart 64–style
-items and physics, and code-synthesized audio.
+Metou is a Rust + [macroquad](https://macroquad.rs) arcade kart racer, started as a port of the
+Godot 4 kart racer [GoKart](https://github.com/AgentiLoop/GoKart) and now growing its own
+mechanics inspired by Mario Kart and Beach Buggy Racing. The port is the foundation: four
+procedurally generated circuits, eight racers, Mario Kart 64–style items and physics, and
+code-synthesized audio.
 
 > **Status: early port.** The single-race loop is playable. Menus, most game modes, track
 > hazards, presentation polish and online play are still being ported. See [TODO.md](TODO.md)
-> for the parity backlog.
+> for the parity backlog and [MECHANICS.md](MECHANICS.md) for the new Metou mechanics.
 
 ![Green Hills starting grid](shots/now.png)
 
@@ -127,6 +128,7 @@ unconditionally; create that directory first if it does not exist.
 
 [TODO.md](TODO.md) lists the remaining parity work, grouped by milestone, with the crates that
 are likely needed for persistence, audio, particles, netplay, testing and tooling.
+[MECHANICS.md](MECHANICS.md) covers the new Metou mechanics, with quick wins and later work.
 
 ## License
 
@@ -135,12 +137,12 @@ Noncommercial and personal use is permitted under the
 redistribution for commercial purposes require a separate license, including royalty terms;
 contact the maintainer through [GitHub](https://github.com/STIFLEUR390).
 
-This Rust port is a derivative of the original Godot game **GoKart** by AgentiLoop.ai, also
-released under the PolyForm Noncommercial License 1.0.0. The upstream attribution is reproduced
-in [NOTICE](NOTICE). The original Godot project and its packed game data are not bundled here.
+Metou is a derivative of the original Godot game **GoKart** by AgentiLoop.ai, also released
+under the PolyForm Noncommercial License 1.0.0. The upstream attribution is reproduced in
+[NOTICE](NOTICE). The original Godot project and its packed game data are not bundled here.
 
 ## Credits
 
 - Original game, design and GDScript implementation: [AgentiLoop.ai](https://AgentiLoop.ai).
-- Rust port: [STIFLEUR390](https://github.com/STIFLEUR390).
+- Metou / Rust port: [STIFLEUR390](https://github.com/STIFLEUR390).
 - [macroquad](https://github.com/not-fl3/macroquad) by Fedor Logachev and contributors.

@@ -2,12 +2,13 @@
 
 ## Project Overview
 
-GoKart is a Rust + [macroquad](https://macroquad.rs) reimplementation of the Godot 4.7.2 game **GoKart 0.0.2**.
-One binary, ~1,550 LOC, no engine: 4 tracks, 8 racers (7 AI), Grand Prix and Time Trial, 14 items, drift
-mini-turbos, slipstream, rubber-banding, and procedurally synthesized sound. Gameplay constants are ported
-from the original GDScript and must stay faithful; comments name the upstream script (`// kart_physics.gd`,
-`// items.gd`, …). `README.md` is the user-facing intro, this file covers contributor/agent internals, and
-`TODO.md` is the parity backlog.
+Metou is a Rust + [macroquad](https://macroquad.rs) arcade kart racer, started as a port of the Godot
+4.7.2 game **GoKart 0.0.2** and now growing its own mechanics. One binary, no engine: 4 tracks, 8 racers
+(7 AI), Grand Prix and Time Trial, 14 items, drift mini-turbos, slipstream, rubber-banding, and
+procedurally synthesized sound. Ported constants stay faithful to the original GDScript and comments
+name the upstream script (`// kart_physics.gd`, `// items.gd`, …); new Metou mechanics may diverge and
+are tracked in `MECHANICS.md`. `README.md` is the user-facing intro, this file covers contributor/agent
+internals, and `TODO.md` is the parity backlog.
 
 ## Architecture & Data Flow
 
@@ -63,7 +64,7 @@ Keep new gameplay randomness on these stateful generators; never use `macroquad:
 
 ```bash
 cargo check                                  # baseline: 0 errors, 54 warnings (mostly dead code)
-cargo build                                  # debug binary at target/debug/gokart
+cargo build                                  # debug binary at target/debug/metou
 cargo run                                    # play, 1280×720 resizable window
 cargo run --release                          # opt-level 2
 cargo run -- --time-trial --track 2 --engine 3 --laps 5 --no-audio

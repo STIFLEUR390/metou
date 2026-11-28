@@ -1,5 +1,5 @@
-// GoKart rebuild in Rust + macroquad. Plays like GoKart-0.0.2 (Godot 4.7.2).
-// Faithful kart physics + tracks + Grand Prix / Time Trial + items + AI + procedural sound.
+// Metou — arcade kart racer in Rust + macroquad. Started as a port of GoKart-0.0.2 (Godot 4.7.2).
+// Kart physics + tracks + items + AI + procedural sound; new Metou mechanics live alongside the port.
 mod track; mod tracks; mod kart; mod items; mod audio;
 
 use macroquad::prelude::*;
@@ -645,7 +645,7 @@ fn parse_cli() -> Cli {
 }
 
 fn window_conf() -> Conf {
-    Conf { window_title: "GoKart".to_owned(), window_width: 1280, window_height: 720, window_resizable: true, ..Default::default() }
+    Conf { window_title: "Metou".to_owned(), window_width: 1280, window_height: 720, window_resizable: true, ..Default::default() }
 }
 
 #[macroquad::main(window_conf)]

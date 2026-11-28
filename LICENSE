@@ -1,15 +1,15 @@
 Required Notice: Copyright (c) 2026 STIFLEUR390 (https://github.com/STIFLEUR390)
 
-This Rust port of GoKart is licensed under the PolyForm Noncommercial License
-1.0.0. Noncommercial and personal use is permitted. Commercial use, and the
-creation or distribution of commercial versions of this software, requires a
-separate commercial license from the licensor.
+This Rust port of GoKart, distributed as **Metou**, is licensed under the PolyForm
+Noncommercial License 1.0.0. Noncommercial and personal use is permitted. Commercial
+use, and the creation or distribution of commercial versions of this software, requires
+a separate commercial license from the licensor.
 
 Commercial licensing, including royalty terms, is available on request through
 https://github.com/STIFLEUR390.
 
-This port is a derivative of the original Godot game GoKart; the upstream
-attribution and Required Notice are reproduced in NOTICE.
+Metou is a derivative of the original Godot game GoKart; the upstream attribution and
+Required Notice are reproduced in NOTICE.
 
 ---
 
