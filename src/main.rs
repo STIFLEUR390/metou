@@ -296,7 +296,7 @@ impl Game {
         let n = self.karts.len();
         // compute per-kart inputs
         let mut inputs: Vec<KartInput> = vec![KartInput::default(); n];
-        inputs[0] = if self.results_shown { KartInput::default() } else { player_input };
+        inputs[0] = if self.results_shown || self.karts[0].tracker.is_finished { KartInput::default() } else { player_input };
         for i in 1..n {
             let mut input = KartInput::default();
             if started && !self.results_shown {
@@ -556,6 +556,7 @@ impl Game {
         let cam_pos = kart.pos + back * 6.0 + vec3(0.0, 3.0, 0.0);
         set_camera(&Camera3D { position: cam_pos, target: kart.pos + vec3(0.0, 1.0, 0.0), up: vec3(0.0, 1.0, 0.0), fovy: 70.0 + 10.0 * speed_fx_amount, ..Default::default() });
         draw_mesh(&self.ground_mesh); draw_mesh(&self.road_mesh);
+        self.draw_start_gate();
         // karts
         for k in &self.karts { self.draw_kart(k); }
         // item boxes
@@ -575,9 +576,19 @@ impl Game {
         let pos = self.data.points[idx] + side + vec3(0.0, 3.0 + 3.0 * local, 0.0);
         set_camera(&Camera3D { position: pos, target: self.data.points[ahead] + vec3(0.0, 1.0, 0.0), up: vec3(0.0, 1.0, 0.0), fovy: 65.0, ..Default::default() });
         draw_mesh(&self.ground_mesh); draw_mesh(&self.road_mesh);
+        self.draw_start_gate();
         for k in &self.karts { self.draw_kart(k); }
         for b in &self.items { if b.respawn_left <= 0.0 { draw_box(b.pos + vec3(0.0, 1.4, 0.0), vec3(1.4, 1.4, 1.4), self.item_tex.clone(), Color::new(1.0, 0.8, 0.2, 1.0)); } }
         set_default_camera();
+    }
+    fn draw_start_gate(&self) {
+        let p = self.data.points[0];
+        let r = self.data.right_of(0);
+        let half = self.data.width * 0.5 + 0.5;
+        let post = Color::new(0.92, 0.92, 0.85, 1.0);
+        draw_box(p - r * half + vec3(0.0, 3.0, 0.0), vec3(0.35, 6.0, 0.35), None, post);
+        draw_box(p + r * half + vec3(0.0, 3.0, 0.0), vec3(0.35, 6.0, 0.35), None, post);
+        draw_box(p + vec3(0.0, 6.2, 0.0), vec3(half * 2.0, 0.7, 0.5), None, Color::new(0.9, 0.65, 0.12, 1.0));
     }
     fn draw_kart(&self, k: &Kart) {
         let alpha = if k.model.is_ghost() { GHOST_ALPHA } else { 1.0 };
@@ -598,26 +609,81 @@ impl Game {
     }
 
     // ---------- HUD ----------
+    fn finish_order(&self) -> Vec<usize> {
+        let mut progresses = Vec::new(); let mut finish_times = Vec::new();
+        for k in &self.karts {
+            let idx = k.track_index;
+            let frac = (k.pos - self.data.points[idx]).dot(self.data.tangents[idx]) / self.data.spacing;
+            progresses.push(Ranking::progress(k.tracker.lap, idx, self.data.count, frac));
+            finish_times.push(if k.tracker.is_finished { k.tracker.race_time } else { -1.0 });
+        }
+        Ranking::order(&progresses, &finish_times)
+    }
     fn hud(&self, kart: &Kart, sfx_on: bool) {
         let _ = sfx_on;
         if !self.intro_done { self.hud_intro(); return; }
+        if kart.tracker.is_finished && self.results_shown { self.draw_results(); return; }
         let s = ui::scale();
         let h = &self.holders[0];
-        let font = 26.0 * s;
-        let state = if kart.model.is_star() { "STAR!" } else if kart.model.is_ghost() { "BOO!" } else if kart.model.is_boosting() { "BOOST!" } else if kart.model.is_shrunk() { "SHRUNK!" } else if kart.model.drift_level > 0 { if kart.model.drift_level >= 2 { "MINI-TURBO!" } else { "MINI-TURBO..." } } else { "" };
+        let panel = Color::new(0.03, 0.05, 0.1, 0.72);
+        let rim = Color::new(0.85, 0.65, 0.15, 1.0);
+        let info = tracks::info(self.track_index);
+        // Lap/time panel
+        let p = Rect::new(18.0 * s, 16.0 * s, 220.0 * s, 74.0 * s);
+        ui::panel(p, panel, rim);
         let lap_text = if kart.tracker.lap == 0 { "READY".to_string() } else { format!("LAP {}/{}", kart.tracker.lap.min(kart.tracker.total_laps), kart.tracker.total_laps) };
-        draw_text(&lap_text, 24.0 * s, 36.0 * s, font, GOLD);
-        draw_text(&format!("TIME {}\nLAP  {}", format_time(kart.tracker.race_time), format_time(kart.tracker.lap_time)), 24.0 * s, 70.0 * s, 24.0 * s, WHITE);
-        let speed_txt = format!("{} km/h", (kart.model.speed.abs() * 3.6).round() as i32);
-        let sw = measure_text(&speed_txt, None, font as u16, 1.0).width;
-        draw_text(&speed_txt, screen_width() - sw - 24.0 * s, screen_height() - 24.0 * s, font, WHITE);
-        if !self.time_trial { let p = format!("{} / {}", Ranking::ordinal(self.place), self.karts.len()); draw_text(&p, screen_width() - measure_text(&p, None, (26.0 * s) as u16, 1.0).width - 24.0 * s, 40.0 * s, 26.0 * s, WHITE); }
+        draw_text(&lap_text, p.x + 12.0 * s, p.y + 28.0 * s, 24.0 * s, GOLD);
+        draw_text(&format!("{}   {}", format_time(kart.tracker.race_time), format_time(kart.tracker.lap_time)), p.x + 12.0 * s, p.y + 56.0 * s, 18.0 * s, WHITE);
+        // Place
+        if !self.time_trial { let place = format!("{} / {}", Ranking::ordinal(self.place), self.karts.len()); draw_text(&place, screen_width() - measure_text(&place, None, (24.0 * s) as u16, 1.0).width - 20.0 * s, 34.0 * s, 24.0 * s, GOLD); }
+        // Minimap
+        let map = Rect::new(screen_width() - 210.0 * s, 52.0 * s, 190.0 * s, 130.0 * s);
+        ui::panel(map, Color::new(0.03, 0.05, 0.1, 0.55), Color::new(0.85, 0.65, 0.15, 0.55));
+        let hazards: Vec<Vec3> = self.items.iter().filter(|b| b.respawn_left <= 0.0).map(|b| b.pos).chain(self.projectiles.iter().map(|p| p.pos)).collect();
+        ui::world_map(&self.data.points, map, Color::new(0.95, 0.88, 0.62, 0.9), kart.pos, &hazards);
+        // Item window
         let item = h.display_item(self.elapsed);
-        if item != ItemType::None { let it = format!("[ {}{} ]", name_of(item), if charges_for(item) > 0 && h.charges > 0 { format!(" x{}", h.charges) } else { String::new() }); draw_text(&it, screen_width() / 2.0 - measure_text(&it, None, (28.0 * s) as u16, 1.0).width / 2.0, screen_height() - 60.0 * s, 28.0 * s, WHITE); }
-        if !state.is_empty() { draw_text(state, screen_width() / 2.0 - measure_text(state, None, (30.0 * s) as u16, 1.0).width / 2.0, 110.0 * s, 30.0 * s, GOLD); }
+        let iw = Rect::new(screen_width() * 0.5 - 130.0 * s, screen_height() - 92.0 * s, 260.0 * s, 60.0 * s);
+        ui::panel(iw, panel, rim);
+        ui::item_icon(item, vec2(iw.x + 30.0 * s, iw.y + 30.0 * s), 18.0 * s);
+        let label = if item == ItemType::None { "NO ITEM".to_string() } else { format!("{}{}", name_of(item), if charges_for(item) > 0 && h.charges > 0 { format!(" x{}", h.charges) } else { String::new() }) };
+        draw_text(&label, iw.x + 58.0 * s, iw.y + 38.0 * s, 20.0 * s, WHITE);
+        // Countdown lamps + label
+        let lit = if self.race_start.started { 3 } else { 3 - self.race_start.remaining.ceil().clamp(0.0, 3.0) as i32 };
+        for i in 0..3 {
+            let x = screen_width() * 0.5 - 34.0 * s + i as f32 * 34.0 * s;
+            let col = if i < lit { if i == 2 { Color::new(0.2, 0.55, 1.0, 1.0) } else { Color::new(0.9, 0.2, 0.15, 1.0) } } else { Color::new(0.15, 0.15, 0.2, 0.8) };
+            draw_circle(x, 30.0 * s, 10.0 * s, col);
+        }
         let cd = self.race_start.label(); if !cd.is_empty() { let size = 80.0 * s; draw_text(&cd, screen_width() / 2.0 - measure_text(&cd, None, size as u16, 1.0).width / 2.0, screen_height() / 2.0, size, WHITE); }
+        if self.race_start.started && self.race_start.false_start() && kart.model.is_stalled() { ui::text_center("FALSE START", screen_height() * 0.62, 26.0 * s, Color::new(1.0, 0.45, 0.3, 1.0)); }
+        let speed_txt = format!("{} km/h", (kart.model.speed.abs() * 3.6).round() as i32);
+        draw_text(&speed_txt, screen_width() - measure_text(&speed_txt, None, (24.0 * s) as u16, 1.0).width - 20.0 * s, screen_height() - 20.0 * s, 24.0 * s, WHITE);
+        let state = if kart.model.is_star() { "STAR!" } else if kart.model.is_ghost() { "BOO!" } else if kart.model.is_boosting() { "BOOST!" } else if kart.model.is_shrunk() { "SHRUNK!" } else if kart.model.drift_level >= 2 { "MINI-TURBO!" } else if kart.model.drift_level > 0 { "MINI-TURBO..." } else { "" };
+        if !state.is_empty() { ui::text_center(state, 130.0 * s, 30.0 * s, GOLD); }
+        draw_text(&format!("{}  ·  {}", info.name, info.blurb), 20.0 * s, screen_height() - 12.0 * s, 15.0 * s, Color::new(1.0, 1.0, 1.0, 0.55));
         if kart.tracker.is_finished { draw_text("FINISH!", screen_width() / 2.0 - 80.0 * s, screen_height() / 2.0 - 40.0 * s, 50.0 * s, GOLD); }
-        draw_text("W accel  S brake  A/D steer  Space drift  E item  Q item alt  Esc pause", 24.0 * s, screen_height() - 12.0 * s, 18.0 * s, Color::new(1.0, 1.0, 1.0, 0.7));
+    }
+    fn draw_results(&self) {
+        let s = ui::scale();
+        ui::dim(0.45);
+        let panel = Rect::new(screen_width() * 0.5 - 330.0 * s, screen_height() * 0.12, 660.0 * s, 560.0 * s);
+        ui::panel(panel, Color::new(0.03, 0.05, 0.1, 0.96), Color::new(0.85, 0.65, 0.15, 1.0));
+        ui::text_center("RESULTS", panel.y + 48.0 * s, 32.0 * s, GOLD);
+        let order = self.finish_order();
+        for (row, id) in order.iter().enumerate() {
+            let k = &self.karts[*id];
+            let y = panel.y + 100.0 * s + row as f32 * 42.0 * s;
+            let highlight = *id == 0;
+            if highlight { ui::row_highlight(Rect::new(panel.x + 18.0 * s, y - 26.0 * s, panel.w - 36.0 * s, 36.0 * s), Color::new(0.85, 0.65, 0.15, 0.18)); }
+            let color = if highlight { GOLD } else { Color::new(0.92, 0.92, 0.88, 1.0) };
+            draw_text(&format!("{}", row + 1), panel.x + 30.0 * s, y, 20.0 * s, color);
+            draw_text(k.name, panel.x + 70.0 * s, y, 20.0 * s, color);
+            let time = if k.tracker.is_finished { format_time(k.tracker.race_time) } else { "--:--.---".to_string() };
+            let tw = measure_text(&time, None, (20.0 * s) as u16, 1.0).width;
+            draw_text(&time, panel.x + panel.w - 30.0 * s - tw, y, 20.0 * s, color);
+        }
+        ui::text_center("Enter: race again    Esc: pause menu", panel.y + panel.h - 24.0 * s, 17.0 * s, Color::new(1.0, 1.0, 1.0, 0.7));
     }
     fn hud_intro(&self) {
         let s = ui::scale();
@@ -872,7 +938,8 @@ async fn main() {
             }
             Screen::Race => {
                 if let Some(g) = game.as_mut() {
-                    if frame.menu.pause { app.screen = Screen::Paused; app.pause_row = 0; }
+                    if g.karts[0].tracker.is_finished && g.results_shown && frame.menu.confirm { app.needs_race = true; }
+                    else if frame.menu.pause { app.screen = Screen::Paused; app.pause_row = 0; }
                     else {
                         let speed_ratio = g.karts[0].model.speed.abs() / g.karts[0].model.max_speed.max(0.001);
                         g.update(dt, frame.kart, !cli.no_audio);

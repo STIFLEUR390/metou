@@ -31,14 +31,22 @@ existing `// <upstream>.gd` comments when porting so behaviour stays traceable.
       until the intro ends, Enter/throttle skip.
 - [x] **Pause menu** (`scripts/pause_menu.gd`): freeze the simulation and clock, CONTINUE /
       RETRY / COURSE CHANGE / QUIT, Esc resume.
-- [ ] **Results boards** (`scripts/race_results.gd`, HUD): race, Grand Prix, Time Trial and
-      Battle variants, animated rows, points, trophy, prompts.
+- [x] **Race results board (v1)** (`scripts/race_results.gd`, HUD): race rows, times,
+      highlighted player, Enter retry. Remaining: GP/TT/Battle variants, animation and trophy.
 - [x] **Mode selection and routing (v1)**: Single Race, Grand Prix and Time Trial start;
       Battle and Online are selectable but explicitly locked until their epics land.
 - [x] **Input parity (v1)**: menu cursor, gilrs gamepad, dead zones and keyboard remapping.
 - [x] **Responsive UI (v1)**: UI scale, 4x MSAA and scaled HUD/menu.
 - [x] **Persist settings**: player name, last mode/class/track, audio volumes and controls in
       the platform config dir.
+
+### In-race presentation (v1)
+
+- [x] Race HUD panels, place/speed, minimap, item window and drawn item icons.
+- [x] 3D start gate and countdown lamps; false-start text.
+- [x] Finish input lock and results board.
+- [ ] Lakitu LAP/FINAL/REVERSE 3D signs (tracked in M7).
+- [ ] GP/TT/Battle results variants and animated rows.
 
 ## M2 — Game modes
 
