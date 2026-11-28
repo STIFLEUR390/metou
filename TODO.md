@@ -16,7 +16,7 @@ existing `// <upstream>.gd` comments when porting so behaviour stays traceable.
   off-road, ice grip, ramps, water rescue.
 - Items: 14 types, rank-weighted roulette, banana/fake-box/shell projectiles.
 - Race flow: countdown, rocket/false start, checkpoints, lap timing, ranking, finish.
-- Time Trial: solo run with a triple mushroom (records and ghosts missing).
+- Time Trial: solo 100cc run, triple mushroom, no item boxes, saved top-five/best lap and ghost replay (v1).
 - HUD: lap, time, speed, place, item, countdown, finish.
 - Procedural sound effects; one prerendered `go.wav`.
 - CI, unit tests, benchmark harness, fixed-step screenshot and self-test probes.
@@ -61,11 +61,11 @@ existing `// <upstream>.gd` comments when porting so behaviour stays traceable.
 
 ### Time Trial
 
-- [ ] Save the five best times and best lap per track (`scripts/time_trial.gd`).
-- [ ] Record position/heading/speed samples for the fastest run (`scripts/ghost_recording.gd`).
-- [ ] Replay the ghost as a translucent, non-colliding kart (`scripts/ghost_kart.gd`).
-- [ ] Disable item boxes and opponent karts in Time Trial; keep the triple mushroom.
-- [ ] Load the ghost on the next attempt and show split deltas.
+- [x] Save the five best times and best lap per track (`scripts/time_trial.gd`).
+- [x] Record position/heading samples for the fastest run (`scripts/ghost_recording.gd`).
+- [x] Replay the ghost as a translucent, non-colliding box (`scripts/ghost_kart.gd`); a real kart model is later.
+- [x] Disable item boxes and opponent karts in Time Trial; keep the triple mushroom and 100cc.
+- [x] Load the ghost on the next attempt. Remaining: live split deltas.
 
 ### Battle
 

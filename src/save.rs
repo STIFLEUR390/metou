@@ -108,10 +108,12 @@ impl std::error::Error for SaveError {}
 impl From<io::Error> for SaveError { fn from(e: io::Error) -> Self { SaveError::Io(e) } }
 impl From<serde_json::Error> for SaveError { fn from(e: serde_json::Error) -> Self { SaveError::Json(e) } }
 
-pub fn settings_path() -> Result<PathBuf, SaveError> {
+pub fn config_dir() -> Result<PathBuf, SaveError> {
     let dirs = directories::ProjectDirs::from("games", "STIFLEUR390", "Metou").ok_or(SaveError::NoDir)?;
-    Ok(dirs.config_dir().join("settings.json"))
+    Ok(dirs.config_dir().to_path_buf())
 }
+
+pub fn settings_path() -> Result<PathBuf, SaveError> { Ok(config_dir()?.join("settings.json")) }
 
 pub fn load() -> Settings {
     let path = match settings_path() { Ok(p) => p, Err(e) => { crate::logging::warn(format!("settings path unavailable: {e}")); return Settings::default(); } };

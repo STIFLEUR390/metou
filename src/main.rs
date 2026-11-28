@@ -1,7 +1,7 @@
 // Metou — arcade kart racer in Rust + macroquad. Started as a port of GoKart-0.0.2 (Godot 4.7.2).
 // Kart physics + tracks + items + AI + procedural sound; new Metou mechanics live alongside the port.
 mod track; mod tracks; mod kart; mod items; mod audio;
-mod save; mod logging; mod input; mod ui; mod menu;
+mod save; mod records; mod logging; mod input; mod ui; mod menu;
 
 use macroquad::prelude::*;
 use kart::*;
@@ -151,6 +151,8 @@ struct Game {
     lakitu_wrong_time: f32, lakitu_sign_timer: f32, lakitu_flag_timer: f32,
     item_boxes_respawn: f32, elapsed: f32, rng: u64, intro_time: f32, intro_done: bool, race_mode: save::RaceMode,
     race_points: Vec<i32>, points_awarded: bool, cup_total: usize,
+    tt_best_time: f32, tt_best_lap: f32, tt_new_record: bool, tt_submitted: bool,
+    ghost: Option<records::Ghost>, ghost_time: f32, recording: Vec<records::GhostSample>, rec_timer: f32,
     road_mesh: Mesh, ground_mesh: Mesh, kart_tex: Option<Texture2D>, road_tex: Option<Texture2D>, ground_tex: Option<Texture2D>, item_tex: Option<Texture2D>,
     sfx: SoundBank,
 }
@@ -235,7 +237,7 @@ impl Game {
         let mut holders = Vec::new(); for i in 0..karts.len() { holders.push(ItemHolder::new(1000 + i as u64)); }
         if time_trial { holders[0].receive(ItemType::TripleMushroom, charges_for(ItemType::TripleMushroom)); }
         let mut items = Vec::new();
-        for p in &data.item_box_positions { items.push(ItemBox { pos: *p, respawn_left: 0.0 }); }
+        if !time_trial { for p in &data.item_box_positions { items.push(ItemBox { pos: *p, respawn_left: 0.0 }); } }
         // initial hazard bananas
         for p in &data.hazard_positions { }
         let mut projectiles = Vec::new();
@@ -261,6 +263,11 @@ impl Game {
             results_shown: false, finish_timer: 0.0, finish_played: false, grand_prix: race_mode == save::RaceMode::GrandPrix, place: 1, totals: vec![0; RACER_COUNT], race_index: 0, order: (0..4).collect(),
             lakitu_wrong_time: 0.0, lakitu_sign_timer: 0.0, lakitu_flag_timer: 0.0, item_boxes_respawn: 0.0, elapsed: 0.0, rng: 0x12345678, intro_time: 0.0, intro_done: false, race_mode,
             race_points: vec![0; RACER_COUNT], points_awarded: false, cup_total: 4,
+            tt_best_time: if time_trial { records::load().best_time(track_index) } else { 0.0 },
+            tt_best_lap: if time_trial { records::load().best_lap(track_index) } else { 0.0 },
+            tt_new_record: false, tt_submitted: false,
+            ghost: if time_trial { records::load_ghost(track_index) } else { None },
+            ghost_time: 0.0, recording: Vec::new(), rec_timer: 0.0,
             road_mesh, ground_mesh, kart_tex, road_tex, ground_tex, item_tex, sfx }
     }
 
@@ -290,6 +297,15 @@ impl Game {
         let was_started = self.race_start.started;
         self.race_start.update(delta, player_throttle_held);
         if self.race_start.pending_go { self.race_start.pending_go = false; self.apply_go(); }
+        if self.time_trial && self.race_start.started {
+            self.ghost_time = self.race_start.since_go;
+            self.rec_timer += delta;
+            if self.rec_timer >= 0.1 {
+                self.rec_timer = 0.0;
+                let k = &self.karts[0];
+                self.recording.push(records::GhostSample { t: self.ghost_time, x: k.pos.x, y: k.pos.y, z: k.pos.z, h: k.heading });
+            }
+        }
         if self.race_start.started != was_started { }
         // countdown beeps
         if !self.race_start.started { let lbl = self.race_start.label(); let _ = lbl; }
@@ -442,7 +458,10 @@ impl Game {
         if self.karts[0].tracker.is_finished {
             if !self.finish_played { self.finish_played = true; events.push("finish"); }
             self.finish_timer += delta;
-            if !self.results_shown && self.finish_timer >= RESULTS_DELAY { self.results_shown = true; self.award_points(); }
+            if !self.results_shown && self.finish_timer >= RESULTS_DELAY {
+                self.results_shown = true; self.award_points();
+                if self.time_trial && !self.tt_submitted { self.submit_time_trial(); }
+            }
         }
 
         if play_sfx { for e in events { self.sfx.play(e); } }
@@ -559,6 +578,7 @@ impl Game {
         set_camera(&Camera3D { position: cam_pos, target: kart.pos + vec3(0.0, 1.0, 0.0), up: vec3(0.0, 1.0, 0.0), fovy: 70.0 + 10.0 * speed_fx_amount, ..Default::default() });
         draw_mesh(&self.ground_mesh); draw_mesh(&self.road_mesh);
         self.draw_start_gate();
+        if let Some(s) = self.ghost_sample() { draw_box(vec3(s.x, s.y + 0.5, s.z), vec3(1.3, 0.6, 2.2), None, Color::new(0.6, 0.85, 1.0, 0.4)); }
         // karts
         for k in &self.karts { self.draw_kart(k); }
         // item boxes
@@ -611,6 +631,30 @@ impl Game {
     }
 
     // ---------- HUD ----------
+    fn submit_time_trial(&mut self) {
+        self.tt_submitted = true;
+        let time = self.karts[0].tracker.race_time;
+        let lap = self.karts[0].tracker.best_lap();
+        if time <= 0.0 { return; }
+        let mut r = records::load();
+        let prev_best = r.best_time(self.track_index);
+        let entered = r.submit(self.track_index, time, lap);
+        let new_best = prev_best <= 0.0 || time < prev_best;
+        self.tt_new_record = new_best;
+        if entered { if let Err(e) = records::save(&r) { logging::warn(format!("could not save time trial: {e}")); } }
+        self.tt_best_time = r.best_time(self.track_index);
+        self.tt_best_lap = r.best_lap(self.track_index);
+        if new_best && !self.recording.is_empty() {
+            let ghost = records::Ghost { version: 1, time, samples: self.recording.clone() };
+            if let Err(e) = records::save_ghost(self.track_index, &ghost) { logging::warn(format!("could not save ghost: {e}")); }
+        }
+    }
+    fn ghost_sample(&self) -> Option<records::GhostSample> {
+        let g = self.ghost.as_ref()?;
+        let mut sample = None;
+        for s in &g.samples { if s.t <= self.ghost_time { sample = Some(*s); } else { break; } }
+        sample
+    }
     fn award_points(&mut self) {
         if self.points_awarded || !self.grand_prix { return; }
         self.points_awarded = true;
@@ -697,6 +741,10 @@ impl Game {
             let tw = measure_text(&time, None, (20.0 * s) as u16, 1.0).width;
             draw_text(&time, panel.x + panel.w - 30.0 * s - tw, y, 20.0 * s, color);
             if self.grand_prix { let pts = format!("+{}", self.race_points[*id]); let pw = measure_text(&pts, None, (18.0 * s) as u16, 1.0).width; draw_text(&pts, panel.x + panel.w - 110.0 * s - tw - pw, y, 18.0 * s, GOLD); }
+        }
+        if self.time_trial {
+            let extra = format!("BEST {}    BEST LAP {}{}", format_time(self.tt_best_time), format_time(self.tt_best_lap), if self.tt_new_record { "    NEW RECORD!" } else { "" });
+            ui::text_center(&extra, panel.y + panel.h - 48.0 * s, 18.0 * s, Color::new(1.0, 0.85, 0.35, 1.0));
         }
         ui::text_center("Enter: race again    Esc: pause menu", panel.y + panel.h - 24.0 * s, 17.0 * s, Color::new(1.0, 1.0, 1.0, 0.7));
     }
@@ -833,7 +881,8 @@ impl App {
 async fn new_game(settings: &Settings, no_audio: bool, cup: Option<&Cup>) -> Game {
     let sfx = SoundBank::load(!no_audio).await;
     let track = cup.map(|c| c.race_index).unwrap_or(settings.track);
-    let mut g = Game::new(track, settings.engine, settings.difficulty, settings.laps, settings.weight, settings.mode.time_trial(), settings.mode, sfx, true).await;
+    let engine = if settings.mode.time_trial() { 1 } else { settings.engine };
+    let mut g = Game::new(track, engine, settings.difficulty, settings.laps, settings.weight, settings.mode.time_trial(), settings.mode, sfx, true).await;
     if let Some(c) = cup {
         g.totals = c.totals.clone();
         g.race_index = c.race_index;

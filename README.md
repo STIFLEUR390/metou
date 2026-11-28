@@ -11,8 +11,8 @@ procedurally generated circuits, eight racers, Mario Kart 64–style items and p
 code-synthesized audio.
 
 > **Status: early port with a shell.** Title/select, course intro, pause, settings, remapping and
-> gamepad support are in place; the single-race loop is playable. Full Grand Prix, Time Trial
-> ghosts, Battle, track hazards, presentation polish and online play are still being ported.
+> gamepad support are in place; the single-race loop is playable. Grand Prix v1, Time Trial
+> records/ghosts, Battle, track hazards, presentation polish and online play are still being ported.
 > See [TODO.md](TODO.md) and [MECHANICS.md](MECHANICS.md).
 
 ![Green Hills starting grid](shots/now.png)
@@ -36,7 +36,8 @@ code-synthesized audio.
 - **Race flow** — 3-2-1-GO countdown, rocket start and false-start stall, ordered checkpoints,
   lap timing, live ranking, finish lock and a race results board.
 - **Grand Prix v1** — four-track cup, 9/6/3/1 points, rank-out/retry, final standings and trophy mark.
-- **Time Trial** — a solo run with a triple mushroom; saved records and ghosts are not ported yet.
+- **Time Trial v1** — a solo 100cc run with a triple mushroom, no item boxes; top-five times,
+  best lap and a translucent best-run ghost are persisted.
 - **HUD** — lap, race/lap time, speed, place, held item, countdown and finish banner.
 - **Procedural sound** — every effect is synthesized as f32 samples and loaded as WAV bytes;
   `assets/go.wav` is the only prerendered clip. Music is not ported yet.

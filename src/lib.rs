@@ -4,4 +4,5 @@ pub mod tracks;
 pub mod kart;
 pub mod items;
 pub mod save;
+pub mod records;
 pub mod logging;
