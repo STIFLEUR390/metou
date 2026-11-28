@@ -55,7 +55,7 @@ Keep new gameplay randomness on these stateful generators; never use `macroquad:
 
 | Path | Purpose |
 | --- | --- |
-| `src/` | Game code: `main.rs` (loop/state machine), `menu.rs`, `input.rs`, `save.rs`, `logging.rs`, `ui.rs`, plus the six simulation modules and `lib.rs` for tests/benches. |
+| `src/` | Game code: `main.rs` (loop/state machine), `menu.rs`, `input.rs`, `save.rs`, `records.rs`, `logging.rs`, `ui.rs`, plus the six simulation modules and `lib.rs` for tests/benches. |
 | `assets/` | Runtime textures/audio. Loaded: `kart.png`, `road.png`, `grass.png` (ground), `itembox.png`, `go.wav`. **Unused**: `sky.png`, `kart-original.png` (reference art). Missing files fail silently (`.ok()`), yielding an untextured/quieter build. |
 | `shots/` | Committed visual/behavior evidence: `now.png` (screenshot), `selftest.json` (self-test contract). |
 | `target/` | Cargo output. **Ignored by git**; never commit build artifacts. |
@@ -63,7 +63,7 @@ Keep new gameplay randomness on these stateful generators; never use `macroquad:
 ## Development Commands
 
 ```bash
-cargo check                                  # baseline: 0 errors, 50 warnings (mostly dead code)
+cargo check                                  # baseline: 0 errors, 49 warnings (mostly dead code)
 cargo test                                   # unit tests (save/track/kart/items/ranking)
 cargo clippy --all-targets                   # warnings are allowed; CI runs this
 cargo bench --no-run                         # compile the criterion bench
@@ -138,7 +138,7 @@ rank-outs/retries and shows the cup table; grid carry-over (`order`) and trophy 
 - **Git hygiene**: the public history contains source, assets, `shots/` and docs only. `.gitignore` excludes
   `/target/`, `/tools/gdre*` and `/original.pck`. Never run `git add -A` / `git add .`; stage explicit paths,
   and never commit build artifacts or reference binaries.
-- **Warning baseline is 50** (dead code, unused ported fields). A change should not add new warnings; `cargo check`
+- **Warning baseline is 49** (dead code, unused ported fields). A change should not add new warnings; `cargo check`
   must stay at 0 errors.
 - **Runtime assets are resolved relative to the process CWD**, so run from the repo root (`cargo run` does this).
 

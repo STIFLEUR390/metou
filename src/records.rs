@@ -81,4 +81,11 @@ mod tests {
         r.submit(0, 20.0, 1.5); // not top five, but the lap still counts
         assert_eq!(r.best_lap(0), 1.5);
     }
+
+    #[test]
+    fn ghost_json_roundtrip() {
+        let g = Ghost { version: 1, time: 12.5, samples: vec![GhostSample { t: 0.0, x: 1.0, y: 0.0, z: 2.0, h: 0.5 }] };
+        let text = serde_json::to_string(&g).unwrap();
+        assert_eq!(serde_json::from_str::<Ghost>(&text).unwrap(), g);
+    }
 }

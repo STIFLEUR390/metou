@@ -114,6 +114,7 @@ src/main.rs     app state machine, game loop, Game state, AI, rendering, HUD, CL
 src/menu.rs     title/select/controls/pause overlays
 src/input.rs    keyboard + gilrs gamepad input and bindings
 src/save.rs     settings, config path and JSON persistence
+src/records.rs  time-trial records and ghost samples
 src/logging.rs  verbose logging
 src/ui.rs       scale, panels, centered text, map previews
 src/kart.rs     kart physics and mode state machine
