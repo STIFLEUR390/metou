@@ -36,6 +36,8 @@ code-synthesized audio.
 - **Race flow** — 3-2-1-GO countdown, rocket start and false-start stall, ordered checkpoints,
   lap timing, live ranking, finish lock and a race results board.
 - **Grand Prix v1** — four-track cup, 9/6/3/1 points, rank-out/retry, final standings and trophy mark.
+- **3D assets v1** — Blender-built kart, five item models and five scenery props; a minimal
+  glTF loader and `--model-viewer`.
 - **Time Trial v1** — a solo 100cc run with a triple mushroom, no item boxes; top-five times,
   best lap and a translucent best-run ghost are persisted.
 - **HUD** — lap, race/lap time, speed, place, held item, countdown and finish banner.

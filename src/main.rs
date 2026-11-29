@@ -142,6 +142,8 @@ impl AiDriver {
 }
 
 struct ItemBox { pos: Vec3, respawn_left: f32 }
+#[derive(Clone, Copy)]
+struct SceneryProp { kind: usize, pos: Vec3, heading: f32, scale: f32 }
 
 struct Game {
     data: TrackData, karts: Vec<Kart>, holders: Vec<ItemHolder>, items: Vec<ItemBox>, projectiles: Vec<Projectile>,
@@ -154,7 +156,8 @@ struct Game {
     tt_best_time: f32, tt_best_lap: f32, tt_new_record: bool, tt_submitted: bool,
     ghost: Option<records::Ghost>, ghost_time: f32, recording: Vec<records::GhostSample>, rec_timer: f32,
     road_mesh: Mesh, ground_mesh: Mesh, kart_tex: Option<Texture2D>, road_tex: Option<Texture2D>, ground_tex: Option<Texture2D>, item_tex: Option<Texture2D>,
-    kart_model: Option<model::Model>, crate_model: Option<model::Model>, banana_model: Option<model::Model>, shell_model: Option<model::Model>, sfx: SoundBank,
+    kart_model: Option<model::Model>, crate_model: Option<model::Model>, banana_model: Option<model::Model>, shell_model: Option<model::Model>,
+    prop_models: Vec<Option<model::Model>>, scenery: Vec<SceneryProp>, sfx: SoundBank,
 }
 struct Ranking;
 impl Ranking {
@@ -248,6 +251,22 @@ impl Game {
         let crate_model = if with_graphics { model::Model::load("assets/models/item_crate.glb").ok() } else { None };
         let banana_model = if with_graphics { model::Model::load("assets/models/item_banana.glb").ok() } else { None };
         let shell_model = if with_graphics { model::Model::load("assets/models/item_shell.glb").ok() } else { None };
+        let prop_models = if with_graphics {
+            ["prop_tree.glb", "prop_rock.glb", "prop_barn.glb", "prop_cactus.glb", "prop_lamp.glb"].iter()
+                .map(|f| model::Model::load(format!("assets/models/{f}")).ok()).collect()
+        } else { (0..5).map(|_| None).collect() };
+        let mut scenery = Vec::new();
+        let sets: [[usize; 3]; 4] = [[0, 2, 1], [4, 2, 1], [0, 1, 0], [3, 1, 2]];
+        let mut srng = 0x9E3779B9u64 ^ (track_index as u64 + 1).wrapping_mul(0x85EBCA6B);
+        for i in 0..24 {
+            let frac = (i as f32 + 0.5) / 24.0;
+            let idx = ((frac * data.count as f32) as usize) % data.count;
+            srng ^= srng << 13; srng ^= srng >> 7; srng ^= srng << 17;
+            let side = if srng & 1 == 0 { 1.0 } else { -1.0 };
+            let offset = data.width * 0.5 + 4.0 + ((srng >> 8) % 700) as f32 / 100.0;
+            let kind = sets[track_index % 4][i % 3];
+            scenery.push(SceneryProp { kind, pos: data.points[idx] + data.right_of(idx) * offset * side, heading: (srng % 628) as f32 / 100.0, scale: 0.8 + ((srng >> 16) % 60) as f32 / 100.0 });
+        }
         let (kart_tex, road_tex, ground_tex, item_tex) = if with_graphics {
             let kart_tex = load_texture("assets/kart.png").await.ok();
             let road_tex = load_texture("assets/road.png").await.ok();
@@ -271,7 +290,7 @@ impl Game {
             tt_new_record: false, tt_submitted: false,
             ghost: if time_trial { records::load_ghost(track_index) } else { None },
             ghost_time: 0.0, recording: Vec::new(), rec_timer: 0.0,
-            road_mesh, ground_mesh, kart_tex, road_tex, ground_tex, item_tex, kart_model, crate_model, banana_model, shell_model, sfx }
+            road_mesh, ground_mesh, kart_tex, road_tex, ground_tex, item_tex, kart_model, crate_model, banana_model, shell_model, prop_models, scenery, sfx }
     }
 
     fn rng_next(&mut self) -> f32 { let mut x = self.rng; x ^= x << 13; x ^= x >> 7; x ^= x << 17; self.rng = x; (x >> 11) as f64 as f32 / (1u64 << 53) as f32 }
@@ -584,6 +603,7 @@ impl Game {
         set_camera(&Camera3D { position: cam_pos, target: kart.pos + vec3(0.0, 1.0, 0.0), up: vec3(0.0, 1.0, 0.0), fovy: 70.0 + 10.0 * speed_fx_amount, ..Default::default() });
         draw_mesh(&self.ground_mesh); draw_mesh(&self.road_mesh);
         self.draw_start_gate();
+        self.draw_scenery();
         if let Some(s) = self.ghost_sample() { draw_box(vec3(s.x, s.y + 0.5, s.z), vec3(1.3, 0.6, 2.2), None, Color::new(0.6, 0.85, 1.0, 0.4)); }
         // karts
         for k in &self.karts { self.draw_kart(k); }
@@ -618,6 +638,7 @@ impl Game {
         set_camera(&Camera3D { position: pos, target: self.data.points[ahead] + vec3(0.0, 1.0, 0.0), up: vec3(0.0, 1.0, 0.0), fovy: 65.0, ..Default::default() });
         draw_mesh(&self.ground_mesh); draw_mesh(&self.road_mesh);
         self.draw_start_gate();
+        self.draw_scenery();
         for k in &self.karts { self.draw_kart(k); }
         for b in &self.items {
             if b.respawn_left > 0.0 { continue; }
@@ -625,6 +646,11 @@ impl Game {
             else { draw_box(b.pos + vec3(0.0, 1.4, 0.0), vec3(1.4, 1.4, 1.4), self.item_tex.clone(), Color::new(1.0, 0.8, 0.2, 1.0)); }
         }
         set_default_camera();
+    }
+    fn draw_scenery(&self) {
+        for p in &self.scenery {
+            if let Some(Some(m)) = self.prop_models.get(p.kind) { m.draw_at(p.pos, p.heading, p.scale, WHITE); }
+        }
     }
     fn draw_start_gate(&self) {
         let p = self.data.points[0];

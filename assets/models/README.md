@@ -36,3 +36,14 @@ The model faces **-Z** at heading 0, uses meters, and is loaded by `src/model.rs
 `item_crate.glb` is drawn for item boxes, `item_banana.glb` for bananas,
 `item_shell.glb` for green shells and `item_crate.glb` for fake boxes.
 None of the models use textures; materials become vertex colours in `src/model.rs`.
+
+
+## Props (v1)
+
+- `prop_tree.glb`, `prop_rock.glb`, `prop_barn.glb`, `prop_cactus.glb`, `prop_lamp.glb`.
+- `props.blend` — editable source.
+- `reference/props_concept.png` — generated reference sheet.
+
+The race places 24 deterministic props per track outside the walls (trees/barns/rocks
+on Green Hills, lamps/barns/rocks on Sunset, trees/rocks on Frosty, cacti/rocks/barns
+on Dusty).
