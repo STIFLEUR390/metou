@@ -212,7 +212,7 @@ impl KartPhysics {
         } else if !self.airborne { self.speed = move_toward(self.speed, 0.0, self.friction * self.grip * delta); }
         if self.speed > top { self.speed = (self.speed - self.friction * delta).max(top); }
 
-        let mut yaw = 0.0;
+        let yaw;
         let mut speed_factor = (self.speed.abs() / 4.0).clamp(0.0, 1.0);
         if throttle > 0.0 || brake > 0.0 { speed_factor = speed_factor.max(0.45); }
         let dir_sign = if self.speed != 0.0 { self.speed.signum() } else { 1.0 };

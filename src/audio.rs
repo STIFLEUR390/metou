@@ -25,7 +25,7 @@ fn noise_burst(duration: f32, smoothing: f32, volume: f32, seed_value: u64) -> V
 fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 
 struct Rng { s: u64 }
-impl Rng { fn new(seed: u64) -> Self { Rng { s: seed.wrapping_add(0x9E3779B97F4A7C15) } } fn randf_range(&mut self, a: f32, b: f32) -> f32 { let mut x = self.s; x ^= x << 13; x ^= x >> 7; x ^= x << 17; self.s = x; let f = (x >> 11) as f64 / (1u64 << 53) as f64; (a + (b - a) * f as f32) } }
+impl Rng { fn new(seed: u64) -> Self { Rng { s: seed.wrapping_add(0x9E3779B97F4A7C15) } } fn randf_range(&mut self, a: f32, b: f32) -> f32 { let mut x = self.s; x ^= x << 13; x ^= x >> 7; x ^= x << 17; self.s = x; let f = (x >> 11) as f64 / (1u64 << 53) as f64; a + (b - a) * f as f32 } }
 
 pub fn to_wav(samples: &[f32]) -> Vec<u8> {
     let mut data = Vec::with_capacity(samples.len() * 2);
