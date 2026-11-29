@@ -204,3 +204,15 @@ Already available transitively through `macroquad`: `glam` (math), `image` (PNG 
 - Avoid an ECS or a second renderer: the port is intentionally a small, direct macroquad game.
 - Network code should be feature-gated and must never block the render loop.
 - Any new dependency is a design decision; record why it was added.
+
+
+## 3D assets
+
+- [x] Minimal glTF loader and `--model-viewer`.
+- [x] Kart model + generated concept sheet + editable Blender source.
+- [x] First five item models + generated item concept sheet.
+- [x] Item boxes/bananas/green shells/fake boxes use the new models.
+- [ ] Separate wheel/steering nodes and spin/steer animation.
+- [ ] Model the remaining item variants (red/blue shells, star, lightning, Boo).
+- [ ] Model the first track props and hazards.
+- [ ] Add scale/orientation/material checks to CI.

@@ -154,7 +154,7 @@ struct Game {
     tt_best_time: f32, tt_best_lap: f32, tt_new_record: bool, tt_submitted: bool,
     ghost: Option<records::Ghost>, ghost_time: f32, recording: Vec<records::GhostSample>, rec_timer: f32,
     road_mesh: Mesh, ground_mesh: Mesh, kart_tex: Option<Texture2D>, road_tex: Option<Texture2D>, ground_tex: Option<Texture2D>, item_tex: Option<Texture2D>,
-    kart_model: Option<model::Model>, sfx: SoundBank,
+    kart_model: Option<model::Model>, crate_model: Option<model::Model>, banana_model: Option<model::Model>, shell_model: Option<model::Model>, sfx: SoundBank,
 }
 struct Ranking;
 impl Ranking {
@@ -245,6 +245,9 @@ impl Game {
         let road_mesh = build_road_mesh(&data);
         let ground_mesh = build_ground_mesh(info.ground);
         let kart_model = if with_graphics { model::Model::load("assets/models/kart_medium.glb").ok() } else { None };
+        let crate_model = if with_graphics { model::Model::load("assets/models/item_crate.glb").ok() } else { None };
+        let banana_model = if with_graphics { model::Model::load("assets/models/item_banana.glb").ok() } else { None };
+        let shell_model = if with_graphics { model::Model::load("assets/models/item_shell.glb").ok() } else { None };
         let (kart_tex, road_tex, ground_tex, item_tex) = if with_graphics {
             let kart_tex = load_texture("assets/kart.png").await.ok();
             let road_tex = load_texture("assets/road.png").await.ok();
@@ -268,7 +271,7 @@ impl Game {
             tt_new_record: false, tt_submitted: false,
             ghost: if time_trial { records::load_ghost(track_index) } else { None },
             ghost_time: 0.0, recording: Vec::new(), rec_timer: 0.0,
-            road_mesh, ground_mesh, kart_tex, road_tex, ground_tex, item_tex, kart_model, sfx }
+            road_mesh, ground_mesh, kart_tex, road_tex, ground_tex, item_tex, kart_model, crate_model, banana_model, shell_model, sfx }
     }
 
     fn rng_next(&mut self) -> f32 { let mut x = self.rng; x ^= x << 13; x ^= x >> 7; x ^= x << 17; self.rng = x; (x >> 11) as f64 as f32 / (1u64 << 53) as f32 }
@@ -585,9 +588,22 @@ impl Game {
         // karts
         for k in &self.karts { self.draw_kart(k); }
         // item boxes
-        for b in &self.items { if b.respawn_left <= 0.0 { draw_box(b.pos + vec3(0.0, 1.4, 0.0), vec3(1.4, 1.4, 1.4), self.item_tex.clone(), Color::new(1.0, 0.8, 0.2, 1.0)); } }
+        for b in &self.items {
+            if b.respawn_left > 0.0 { continue; }
+            if let Some(m) = &self.crate_model { m.draw_at(b.pos + vec3(0.0, 0.2, 0.0), self.elapsed * 0.8, 2.2, WHITE); }
+            else { draw_box(b.pos + vec3(0.0, 1.4, 0.0), vec3(1.4, 1.4, 1.4), self.item_tex.clone(), Color::new(1.0, 0.8, 0.2, 1.0)); }
+        }
         // projectiles
-        for p in &self.projectiles { let col = match p.kind { ProjKind::Banana => Color::new(1.0, 0.9, 0.1, 1.0), ProjKind::FakeItemBox => Color::new(1.0, 0.8, 0.2, 1.0), ProjKind::Shell => Color::new(0.1, 0.8, 0.2, 1.0), ProjKind::RedShell => Color::new(0.9, 0.1, 0.1, 1.0), ProjKind::BlueShell => Color::new(0.1, 0.3, 1.0, 1.0) }; draw_sphere(p.pos + vec3(0.0, 0.5, 0.0), p.radius * 0.6, None, col); }
+        for p in &self.projectiles {
+            let heading = if p.vel.length_squared() > 0.01 { (-p.vel.x).atan2(-p.vel.z) } else { self.elapsed };
+            match p.kind {
+                ProjKind::Banana => if let Some(m) = &self.banana_model { m.draw_at(p.pos + vec3(0.0, 0.15, 0.0), heading, 1.2, WHITE); } else { draw_sphere(p.pos + vec3(0.0, 0.5, 0.0), p.radius * 0.6, None, Color::new(1.0, 0.9, 0.1, 1.0)); },
+                ProjKind::FakeItemBox => if let Some(m) = &self.crate_model { m.draw_at(p.pos + vec3(0.0, 0.2, 0.0), heading, 2.0, WHITE); } else { draw_box(p.pos + vec3(0.0, 1.4, 0.0), vec3(1.4, 1.4, 1.4), self.item_tex.clone(), Color::new(1.0, 0.8, 0.2, 1.0)); },
+                ProjKind::Shell => if let Some(m) = &self.shell_model { m.draw_at(p.pos + vec3(0.0, 0.15, 0.0), heading, 1.4, WHITE); } else { draw_sphere(p.pos + vec3(0.0, 0.5, 0.0), p.radius * 0.6, None, Color::new(0.1, 0.8, 0.2, 1.0)); },
+                ProjKind::RedShell => draw_sphere(p.pos + vec3(0.0, 0.5, 0.0), p.radius * 0.6, None, Color::new(0.9, 0.1, 0.1, 1.0)),
+                ProjKind::BlueShell => draw_sphere(p.pos + vec3(0.0, 0.5, 0.0), p.radius * 0.6, None, Color::new(0.1, 0.3, 1.0, 1.0)),
+            }
+        }
         // start/finish line banner + lakitu omitted
         set_default_camera();
     }
@@ -603,7 +619,11 @@ impl Game {
         draw_mesh(&self.ground_mesh); draw_mesh(&self.road_mesh);
         self.draw_start_gate();
         for k in &self.karts { self.draw_kart(k); }
-        for b in &self.items { if b.respawn_left <= 0.0 { draw_box(b.pos + vec3(0.0, 1.4, 0.0), vec3(1.4, 1.4, 1.4), self.item_tex.clone(), Color::new(1.0, 0.8, 0.2, 1.0)); } }
+        for b in &self.items {
+            if b.respawn_left > 0.0 { continue; }
+            if let Some(m) = &self.crate_model { m.draw_at(b.pos + vec3(0.0, 0.2, 0.0), self.elapsed * 0.8, 2.2, WHITE); }
+            else { draw_box(b.pos + vec3(0.0, 1.4, 0.0), vec3(1.4, 1.4, 1.4), self.item_tex.clone(), Color::new(1.0, 0.8, 0.2, 1.0)); }
+        }
         set_default_camera();
     }
     fn draw_start_gate(&self) {
@@ -798,7 +818,7 @@ fn draw_cylinder_rot(center: Vec3, r: f32, _w: f32, _heading: f32, color: Color)
 struct Cli {
     screenshot: Option<String>, self_test: Option<String>, time_trial: bool, grand_prix: bool,
     track: usize, engine: usize, difficulty: usize, laps: u32, weight: usize,
-    no_audio: bool, verbose: bool, direct: bool, model_viewer: bool,
+    no_audio: bool, verbose: bool, direct: bool, model_viewer: Option<String>,
 }
 
 fn parse_cli() -> Cli {
@@ -806,7 +826,7 @@ fn parse_cli() -> Cli {
     let mut c = Cli {
         screenshot: None, self_test: None, time_trial: false, grand_prix: false,
         track: d.track, engine: d.engine, difficulty: d.difficulty, laps: d.laps, weight: d.weight,
-        no_audio: false, verbose: false, direct: false, model_viewer: false,
+        no_audio: false, verbose: false, direct: false, model_viewer: None,
     };
     let args: Vec<String> = std::env::args().collect(); let mut i = 1;
     while i < args.len() {
@@ -822,7 +842,10 @@ fn parse_cli() -> Cli {
             "--weight" => { i += 1; c.weight = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(d.weight); c.direct = true; }
             "--no-audio" => c.no_audio = true,
             "--verbose" => c.verbose = true,
-            "--model-viewer" => c.model_viewer = true,
+            "--model-viewer" => {
+                let next = args.get(i + 1).cloned();
+                c.model_viewer = Some(match next { Some(p) if !p.starts_with("--") => { i += 1; p }, _ => "assets/models/kart_medium.glb".into() });
+            }
             _ => {}
         }
         i += 1;
@@ -915,7 +938,7 @@ async fn new_attract(settings: &Settings, no_audio: bool) -> Game {
 async fn main() {
     let cli = parse_cli();
     logging::init(cli.verbose);
-    if cli.model_viewer { run_model_viewer().await; return; }
+    if let Some(path) = cli.model_viewer.clone() { run_model_viewer(&path).await; return; }
     let capture_mode = cli.screenshot.is_some() || cli.self_test.is_some();
     let mut settings = if capture_mode { Settings::default() } else { save::load() };
     if cli.direct || capture_mode {
@@ -1104,21 +1127,22 @@ async fn main() {
 
 impl Game { fn bg_color(&self) -> Color { let info = tracks::info(self.track_index); Color::new(info.sky_horizon.r, info.sky_horizon.g, info.sky_horizon.b, 1.0) } }
 
-async fn run_model_viewer() {
-    let path = "assets/models/kart_medium.glb";
+async fn run_model_viewer(path: &str) {
     let model = match model::Model::load(path) {
         Ok(m) => m,
         Err(e) => { logging::error(format!("model viewer: {e}")); return; }
     };
     let mut lo = vec3(f32::INFINITY, f32::INFINITY, f32::INFINITY); let mut hi = vec3(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
     for v in &model.mesh.vertices { lo = lo.min(v.position); hi = hi.max(v.position); }
+    let size = (hi - lo).length().max(0.5);
     logging::info(format!("model viewer: {} vertices {} indices {} bounds {:?}..{:?}", model.path, model.mesh.vertices.len(), model.mesh.indices.len(), lo, hi));
     loop {
         if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Q) { break; }
         let t = get_time() as f32;
         clear_background(Color::new(0.045, 0.055, 0.075, 1.0));
-        set_camera(&Camera3D { position: vec3(3.6, 2.6, 4.6), target: vec3(0.0, 0.45, 0.0), up: vec3(0.0, 1.0, 0.0), fovy: 45.0, ..Default::default() });
-        draw_cube(vec3(0.0, -0.06, 0.0), vec3(8.0, 0.1, 8.0), None, Color::new(0.12, 0.16, 0.12, 1.0));
+        let dist = size * 1.9 + 0.6;
+        set_camera(&Camera3D { position: vec3(dist * 0.75, dist * 0.55, dist), target: vec3(0.0, (lo.y + hi.y) * 0.5, 0.0), up: vec3(0.0, 1.0, 0.0), fovy: 45.0, ..Default::default() });
+        draw_cube(vec3(0.0, -0.06, 0.0), vec3(size * 4.0, 0.1, size * 4.0), None, Color::new(0.12, 0.16, 0.12, 1.0));
         model.draw_at(vec3(0.0, 0.0, 0.0), t * 0.35, 1.0, WHITE);
         set_default_camera();
         draw_text("METOU MODEL VIEWER", 24.0, 36.0, 26.0, GOLD);

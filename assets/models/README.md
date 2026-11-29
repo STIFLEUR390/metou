@@ -22,3 +22,17 @@ exec(open('/home/herold/Projects/rust/gokart/tools/blender/build_kart.py').read(
 ```
 
 The model faces **-Z** at heading 0, uses meters, and is loaded by `src/model.rs`.
+
+## Items (v1)
+
+- `item_boost.glb` — red turbo pod.
+- `item_banana.glb` — yellow banana.
+- `item_shell.glb` — green armored disc.
+- `item_star.glb` — gold star.
+- `item_crate.glb` — orange energy crate (also used for item boxes).
+- `items.blend` — editable source containing all five.
+- `reference/items_concept.png` — generated reference sheet.
+
+`item_crate.glb` is drawn for item boxes, `item_banana.glb` for bananas,
+`item_shell.glb` for green shells and `item_crate.glb` for fake boxes.
+None of the models use textures; materials become vertex colours in `src/model.rs`.
