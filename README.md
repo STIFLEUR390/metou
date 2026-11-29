@@ -101,6 +101,7 @@ cargo run -- --self-test shots/selftest.json  # run assertions, write JSON + a f
 | `--grand-prix` | off | Four-race Grand Prix cup |
 | `--no-audio` | off | Disable audio |
 | `--verbose` | off | Log settings, gamepad and race transitions to stderr |
+| `--model-viewer` | off | Orbit the `assets/models/kart_medium.glb` model and exit with Esc |
 | `--screenshot PATH` | — | Render 120 frames, export the last one, exit |
 | `--self-test PATH` | — | Run the regression probe and write the JSON result |
 
@@ -115,6 +116,7 @@ src/menu.rs     title/select/controls/pause overlays
 src/input.rs    keyboard + gilrs gamepad input and bindings
 src/save.rs     settings, config path and JSON persistence
 src/records.rs  time-trial records and ghost samples
+src/model.rs    minimal glTF/GLB mesh loader for macroquad
 src/logging.rs  verbose logging
 src/ui.rs       scale, panels, centered text, map previews
 src/kart.rs     kart physics and mode state machine
@@ -123,7 +125,8 @@ src/tracks.rs   four-track catalog and layout builders
 src/items.rs    item types, roulette, item holder, projectiles
 src/audio.rs    sound synthesis and WAV playback
 src/lib.rs      library surface for unit tests and benchmarks
-assets/         textures and the GO! clip
+assets/         textures, the GO! clip and `models/` (GLB + Blender source)
+tools/blender/  reproducible Blender build scripts
 shots/          committed screenshot and self-test evidence
 ```
 

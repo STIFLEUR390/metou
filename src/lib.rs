@@ -5,4 +5,5 @@ pub mod kart;
 pub mod items;
 pub mod save;
 pub mod records;
+pub mod model;
 pub mod logging;

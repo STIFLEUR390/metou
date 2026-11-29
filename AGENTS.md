@@ -55,15 +55,16 @@ Keep new gameplay randomness on these stateful generators; never use `macroquad:
 
 | Path | Purpose |
 | --- | --- |
-| `src/` | Game code: `main.rs` (loop/state machine), `menu.rs`, `input.rs`, `save.rs`, `records.rs`, `logging.rs`, `ui.rs`, plus the six simulation modules and `lib.rs` for tests/benches. |
-| `assets/` | Runtime textures/audio. Loaded: `kart.png`, `road.png`, `grass.png` (ground), `itembox.png`, `go.wav`. **Unused**: `sky.png`, `kart-original.png` (reference art). Missing files fail silently (`.ok()`), yielding an untextured/quieter build. |
+| `src/` | Game code: `main.rs` (loop/state machine), `menu.rs`, `input.rs`, `save.rs`, `records.rs`, `model.rs`, `logging.rs`, `ui.rs`, plus the six simulation modules and `lib.rs` for tests/benches. |
+| `assets/` | Runtime textures/audio plus `models/` (GLB + Blender source + concept reference). Missing textures fail silently (`.ok()`); a missing GLB falls back to the box kart. |
+| `tools/blender/` | Reproducible `build_*.py` scripts; run through Blender MCP or `blender --background --python`. |
 | `shots/` | Committed visual/behavior evidence: `now.png` (screenshot), `selftest.json` (self-test contract). |
 | `target/` | Cargo output. **Ignored by git**; never commit build artifacts. |
 
 ## Development Commands
 
 ```bash
-cargo check                                  # baseline: 0 errors, 49 warnings (mostly dead code)
+cargo check                                  # baseline: 0 errors, 37 warnings (mostly dead code)
 cargo test                                   # unit tests (save/track/kart/items/ranking)
 cargo clippy --all-targets                   # warnings are allowed; CI runs this
 cargo bench --no-run                         # compile the criterion bench
@@ -73,6 +74,7 @@ cargo run --release                          # opt-level 2
 cargo run -- --time-trial --track 2 --engine 3 --laps 5 --no-audio
 cargo run -- --screenshot shots/now.png      # render 120 fixed-dt frames, export PNG, exit
 cargo run -- --self-test shots/selftest.json # run assertions, write JSON + /tmp/opencode/selftest-frame.png
+cargo run -- --model-viewer                # inspect assets/models/*.glb
 ```
 
 CLI flags (`parse_cli`): `--screenshot PATH`, `--self-test PATH`, `--time-trial`, `--grand-prix`,
@@ -131,14 +133,14 @@ rank-outs/retries and shows the cup table; grid carry-over (`order`) and trophy 
 - **Toolchain**: stable Rust / Cargo only; no `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, Makefile or
   justfile. CI lives in `.github/workflows/ci.yml` and runs check/test/clippy + an Xvfb self-test job. `cargo fmt` is
   not part of the workflow — do not reformat the codebase.
-- **Dependencies**: `macroquad`, `miniquad`, `serde`, `serde_json`, `directories`, `gilrs`; `criterion` is a dev
-  dependency. Adding another dependency is a design change: prefer the std/macroquad primitives already in use.
+- **Dependencies**: `macroquad`, `miniquad`, `serde`, `serde_json`, `directories`, `gilrs`, `gltf`; `criterion` is
+  a dev dependency. Adding another dependency is a design change: prefer the std/macroquad primitives already in use.
 - **`macroquad` API only** for platform/IO (`load_texture`, `load_sound_from_bytes`, `get_screen_data`, `export_png`).
   Keep the code portable to macroquad's other targets; no OS-specific `cfg` code exists today.
 - **Git hygiene**: the public history contains source, assets, `shots/` and docs only. `.gitignore` excludes
   `/target/`, `/tools/gdre*` and `/original.pck`. Never run `git add -A` / `git add .`; stage explicit paths,
   and never commit build artifacts or reference binaries.
-- **Warning baseline is 49** (dead code, unused ported fields). A change should not add new warnings; `cargo check`
+- **Warning baseline is 37** (dead code, unused ported fields). A change should not add new warnings; `cargo check`
   must stay at 0 errors.
 - **Runtime assets are resolved relative to the process CWD**, so run from the repo root (`cargo run` does this).
 
