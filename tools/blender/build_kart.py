@@ -48,6 +48,7 @@ dark_mat = mat("Kart_Dark", (0.08, 0.08, 0.09, 1.0), 0.2, 0.5)
 metal_mat = mat("Kart_Metal", (0.55, 0.56, 0.6, 1.0), 0.8, 0.3)
 
 created = []
+wheels = []
 
 def cube(name, loc, dims, material):
     bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
@@ -64,10 +65,12 @@ def wheel(name, loc):
     bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.3, depth=0.32, location=loc, rotation=(0.0, 1.57079632679, 0.0))
     o = bpy.context.object
     o.name = name
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    # Keep the object origin at the hub so the glTF node pivot can spin the wheel.
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
     o.data.materials.append(dark_mat)
     move_to_col(o)
     created.append(o)
+    wheels.append(o)
     return o
 
 # Blender: X = width, Y = length, Z = up. Body points toward -Y.
@@ -80,30 +83,37 @@ cube("Kart_Spoiler_R", (0.48, 0.93, 0.56), (0.08, 0.08, 0.30), metal_mat)
 for name, x, y in [("Wheel_FL", -0.72, -0.74), ("Wheel_FR", 0.72, -0.74), ("Wheel_RL", -0.72, 0.78), ("Wheel_RR", 0.72, 0.78)]:
     wheel(name, (x, y, 0.30))
 
-# Join into one object so macroquad gets a single mesh with material slots.
+# Join the body into one object; wheels stay separate nodes for spin/steer.
+body = [o for o in created if o not in wheels]
 bpy.ops.object.select_all(action='DESELECT')
-for o in created:
+for o in body:
     o.select_set(True)
-bpy.context.view_layer.objects.active = created[0]
+bpy.context.view_layer.objects.active = body[0]
 bpy.ops.object.join()
 kart = bpy.context.object
-kart.name = "Kart_Medium"
-kart.data.name = "Kart_Medium_Mesh"
+kart.name = "Kart_Body"
+kart.data.name = "Kart_Body_Mesh"
 move_to_col(kart)
 # Export with the nose toward -Z (the game's heading 0 forward).
-kart.rotation_euler[2] = math.pi
-bpy.ops.object.select_all(action='DESELECT')
-kart.select_set(True)
-bpy.context.view_layer.objects.active = kart
-bpy.ops.object.transform_apply(location=False, rotation=True, scale=False)
+for o in [kart] + wheels:
+    o.rotation_euler[2] = math.pi
+    if o in wheels:
+        # Rotate the hub around the kart origin too; the mesh rotation alone would keep it misplaced.
+        o.location = (-o.location.x, -o.location.y, o.location.z)
+    bpy.ops.object.select_all(action='DESELECT')
+    o.select_set(True)
+    bpy.context.view_layer.objects.active = o
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=False)
 
-# Export only the kart.
+# Export the body and the four wheel nodes.
 bpy.ops.object.select_all(action='DESELECT')
 kart.select_set(True)
+for o in wheels:
+    o.select_set(True)
 bpy.context.view_layer.objects.active = kart
 os.makedirs(os.path.dirname(OUT_GLB), exist_ok=True)
 bpy.ops.export_scene.gltf(filepath=OUT_GLB, export_format='GLB', use_selection=True, export_apply=True)
 bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND, copy=True)
 
-result = {"glb": OUT_GLB, "blend": OUT_BLEND, "objects": len(created), "vertices": len(kart.data.vertices), "polygons": len(kart.data.polygons)}
+result = {"glb": OUT_GLB, "blend": OUT_BLEND, "objects": len(created), "wheels": [o.name for o in wheels], "vertices": len(kart.data.vertices), "polygons": len(kart.data.polygons)}
 print(result)

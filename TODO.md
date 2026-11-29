@@ -212,9 +212,9 @@ Already available transitively through `macroquad`: `glam` (math), `image` (PNG 
 - [x] Kart model + generated concept sheet + editable Blender source.
 - [x] First five item models + generated item concept sheet.
 - [x] Item boxes/bananas/green shells/fake boxes use the new models.
-- [ ] Separate wheel/steering nodes and spin/steer animation.
-- [ ] Model the remaining item variants (red/blue shells, star, lightning, Boo).
+- [x] Separate wheel/steering nodes and spin/steer animation.
+- [x] Model the remaining item variants (red/blue shells, star, lightning, Boo).
 - [x] Model the first five track props (tree, rock, barn, cactus, lamp).
 - [x] Place deterministic scenery outside the walls on all four tracks.
-- [ ] Model and place the remaining hazards (traffic, train, moles, snowmen, penguins).
-- [ ] Add scale/orientation/material checks to CI.
+- [x] Model and place the remaining hazards (traffic, train, moles, snowmen, penguins).
+- [x] Add scale/orientation/material checks to CI (`tests/assets.rs`).

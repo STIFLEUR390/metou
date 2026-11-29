@@ -87,11 +87,11 @@ struct Kart {
     push: Vec3, vel_y: f32, airborne: bool, on_ramp: bool, hop: f32, pitch: f32, drift_slide: f32, body_scale: f32,
     kart_id: usize, track_index: usize, body_color: Color, name: &'static str, frozen: bool, steer_input: f32,
     bump_cooldown: f32, bumps: u32, rescue_time: f32, rescue_from: Vec3, rescue_to: Vec3, rescue_heading: f32,
-    tracker: LapTracker, is_ai: bool, ramp_lift: f32, jumps: u32, driver: Option<AiDriver>,
+    tracker: LapTracker, is_ai: bool, ramp_lift: f32, jumps: u32, wheel_spin: f32, driver: Option<AiDriver>,
 }
 impl Kart {
     fn new(id: usize, name: &'static str, color: Color, pos: Vec3, heading: f32, track_index: usize, laps: u32, count: usize) -> Self {
-        Kart { pos, heading, model: KartPhysics::default(), mass: 1.0, size_scale: 1.0, weight_class: MEDIUM, push: Vec3::ZERO, vel_y: 0.0, airborne: false, on_ramp: false, hop: 0.0, pitch: 0.0, drift_slide: 0.0, body_scale: 1.0, kart_id: id, track_index, body_color: color, name, frozen: true, steer_input: 0.0, bump_cooldown: 0.0, bumps: 0, rescue_time: -1.0, rescue_from: Vec3::ZERO, rescue_to: Vec3::ZERO, rescue_heading: 0.0, tracker: LapTracker::new(count, 8, laps), is_ai: id != 0, ramp_lift: 0.0, jumps: 0, driver: None }
+        Kart { pos, heading, model: KartPhysics::default(), mass: 1.0, size_scale: 1.0, weight_class: MEDIUM, push: Vec3::ZERO, vel_y: 0.0, airborne: false, on_ramp: false, hop: 0.0, pitch: 0.0, drift_slide: 0.0, body_scale: 1.0, kart_id: id, track_index, body_color: color, name, frozen: true, steer_input: 0.0, bump_cooldown: 0.0, bumps: 0, rescue_time: -1.0, rescue_from: Vec3::ZERO, rescue_to: Vec3::ZERO, rescue_heading: 0.0, tracker: LapTracker::new(count, 8, laps), is_ai: id != 0, ramp_lift: 0.0, jumps: 0, wheel_spin: 0.0, driver: None }
     }
     fn apply_weight_class(&mut self, i: usize) { let w = KartWeight::info(i); self.weight_class = i % CLASSES.len(); self.mass = w.mass; self.size_scale = w.size; self.model.apply_weight_class(w.speed, w.accel); }
     fn is_rescued(&self) -> bool { self.rescue_time >= 0.0 }
@@ -144,6 +144,7 @@ impl AiDriver {
 struct ItemBox { pos: Vec3, respawn_left: f32 }
 #[derive(Clone, Copy)]
 struct SceneryProp { kind: usize, pos: Vec3, heading: f32, scale: f32 }
+struct ItemFx { kind: ItemType, pos: Vec3, heading: f32, age: f32 }
 
 struct Game {
     data: TrackData, karts: Vec<Kart>, holders: Vec<ItemHolder>, items: Vec<ItemBox>, projectiles: Vec<Projectile>,
@@ -157,7 +158,8 @@ struct Game {
     ghost: Option<records::Ghost>, ghost_time: f32, recording: Vec<records::GhostSample>, rec_timer: f32,
     road_mesh: Mesh, ground_mesh: Mesh, kart_tex: Option<Texture2D>, road_tex: Option<Texture2D>, ground_tex: Option<Texture2D>, item_tex: Option<Texture2D>,
     kart_model: Option<model::Model>, crate_model: Option<model::Model>, banana_model: Option<model::Model>, shell_model: Option<model::Model>,
-    prop_models: Vec<Option<model::Model>>, scenery: Vec<SceneryProp>, sfx: SoundBank,
+    redshell_model: Option<model::Model>, blueshell_model: Option<model::Model>, star_model: Option<model::Model>, lightning_model: Option<model::Model>, boo_model: Option<model::Model>,
+    prop_models: Vec<Option<model::Model>>, hazard_models: Vec<Option<model::Model>>, scenery: Vec<SceneryProp>, hazards: Vec<SceneryProp>, item_fx: Vec<ItemFx>, sfx: SoundBank,
 }
 struct Ranking;
 impl Ranking {
@@ -251,10 +253,26 @@ impl Game {
         let crate_model = if with_graphics { model::Model::load("assets/models/item_crate.glb").ok() } else { None };
         let banana_model = if with_graphics { model::Model::load("assets/models/item_banana.glb").ok() } else { None };
         let shell_model = if with_graphics { model::Model::load("assets/models/item_shell.glb").ok() } else { None };
+        let redshell_model = if with_graphics { model::Model::load("assets/models/item_redshell.glb").ok() } else { None };
+        let blueshell_model = if with_graphics { model::Model::load("assets/models/item_blueshell.glb").ok() } else { None };
+        let star_model = if with_graphics { model::Model::load("assets/models/item_star.glb").ok() } else { None };
+        let lightning_model = if with_graphics { model::Model::load("assets/models/item_lightning.glb").ok() } else { None };
+        let boo_model = if with_graphics { model::Model::load("assets/models/item_boo.glb").ok() } else { None };
         let prop_models = if with_graphics {
             ["prop_tree.glb", "prop_rock.glb", "prop_barn.glb", "prop_cactus.glb", "prop_lamp.glb"].iter()
                 .map(|f| model::Model::load(format!("assets/models/{f}")).ok()).collect()
         } else { (0..5).map(|_| None).collect() };
+        let hazard_models = if with_graphics {
+            ["hazard_mole.glb", "hazard_snowman.glb", "hazard_penguin.glb", "hazard_train.glb", "traffic_car.glb", "traffic_bus.glb", "traffic_truck.glb", "traffic_tanker.glb"].iter()
+                .map(|f| model::Model::load(format!("assets/models/{f}")).ok()).collect()
+        } else { (0..8).map(|_| None).collect() };
+        let hazard_sets: [[usize; 3]; 4] = [[0, 0, 0], [4, 5, 6], [1, 2, 2], [3, 3, 0]];
+        let mut hazards = Vec::new();
+        for (i, p) in data.hazard_positions.iter().enumerate() {
+            let idx = data.nearest_index(*p, -1, 0); let right = data.right_of(idx);
+            let side = if (*p - data.points[idx]).dot(right) >= 0.0 { 1.0f32 } else { -1.0 };
+            hazards.push(SceneryProp { kind: hazard_sets[track_index % 4][i % 3], pos: *p + right * side * (data.width * 0.5 + 3.5), heading: data.heading_at(idx) + PI, scale: 1.0 });
+        }
         let mut scenery = Vec::new();
         let sets: [[usize; 3]; 4] = [[0, 2, 1], [4, 2, 1], [0, 1, 0], [3, 1, 2]];
         let mut srng = 0x9E3779B9u64 ^ (track_index as u64 + 1).wrapping_mul(0x85EBCA6B);
@@ -290,7 +308,8 @@ impl Game {
             tt_new_record: false, tt_submitted: false,
             ghost: if time_trial { records::load_ghost(track_index) } else { None },
             ghost_time: 0.0, recording: Vec::new(), rec_timer: 0.0,
-            road_mesh, ground_mesh, kart_tex, road_tex, ground_tex, item_tex, kart_model, crate_model, banana_model, shell_model, prop_models, scenery, sfx }
+            road_mesh, ground_mesh, kart_tex, road_tex, ground_tex, item_tex, kart_model, crate_model, banana_model, shell_model,
+            redshell_model, blueshell_model, star_model, lightning_model, boo_model, prop_models, hazard_models, hazards, item_fx: Vec::new(), scenery, sfx }
     }
 
     fn rng_next(&mut self) -> f32 { let mut x = self.rng; x ^= x << 13; x ^= x >> 7; x ^= x << 17; self.rng = x; (x >> 11) as f64 as f32 / (1u64 << 53) as f32 }
@@ -380,6 +399,7 @@ impl Game {
             k.steer_input = steer;
             let yaw = k.model.step(delta, throttle, brake, steer, drift);
             k.heading += yaw;
+            k.wheel_spin = (k.wheel_spin + k.model.speed * delta / 0.3) % (2.0 * PI);
             // drift slide + events
             let target_slide = if k.model.drifting { -(k.model.drift_direction as f32) * 0.45 } else { 0.0 };
             k.drift_slide = lerp(k.drift_slide, target_slide, (10.0 * delta).clamp(0.0, 1.0));
@@ -460,6 +480,8 @@ impl Game {
 
         // projectiles
         self.update_projectiles(delta, n, &mut events);
+        for f in self.item_fx.iter_mut() { f.age += delta; f.pos.y += 1.1 * delta; }
+        self.item_fx.retain(|f| f.age < 1.2);
 
         // slipstream
         let (mut wake_pos, mut wake_fwd, mut wake_spd) = (Vec::new(), Vec::new(), Vec::new());
@@ -523,9 +545,9 @@ impl Game {
             ItemType::Shell | ItemType::TripleShell => { if flip { self.projectiles.push(Projectile::make_shell(pos - fwd * 2.6 + vec3(0.0, 0.6, 0.0), heading + PI, id as i32)); } else { self.projectiles.push(Projectile::make_shell(pos + fwd * 2.4 + vec3(0.0, 0.6, 0.0), heading, id as i32)); } }
             ItemType::RedShell | ItemType::TripleRedShell => { if flip { self.projectiles.push(Projectile::make_red_shell(pos - fwd * 2.6 + vec3(0.0, 0.6, 0.0), heading + PI, id as i32, false)); } else { self.projectiles.push(Projectile::make_red_shell(pos + fwd * 2.4 + vec3(0.0, 0.6, 0.0), heading, id as i32, true)); } }
             ItemType::BlueShell => { let lead = self.leader_excluding(id); self.projectiles.push(Projectile::make_blue_shell(pos + fwd * 2.4 + vec3(0.0, BLUE_HEIGHT, 0.0), heading, id as i32, lead)); }
-            ItemType::Star => { self.karts[id].model.apply_star(-1.0); }
-            ItemType::Lightning => { self.lightning(id); }
-            ItemType::Boo => { self.send_boo(id); }
+            ItemType::Star => { self.karts[id].model.apply_star(-1.0); self.item_fx.push(ItemFx { kind: t, pos: pos + vec3(0.0, 1.6, 0.0), heading: heading + PI, age: 0.0 }); }
+            ItemType::Lightning => { self.lightning(id); self.item_fx.push(ItemFx { kind: t, pos: pos + vec3(0.0, 1.8, 0.0), heading: heading + PI, age: 0.0 }); }
+            ItemType::Boo => { self.send_boo(id); self.item_fx.push(ItemFx { kind: t, pos: pos + vec3(0.0, 1.6, 0.0), heading: heading + PI, age: 0.0 }); }
             _ => {}
         }
     }
@@ -620,9 +642,13 @@ impl Game {
                 ProjKind::Banana => if let Some(m) = &self.banana_model { m.draw_at(p.pos + vec3(0.0, 0.15, 0.0), heading, 1.2, WHITE); } else { draw_sphere(p.pos + vec3(0.0, 0.5, 0.0), p.radius * 0.6, None, Color::new(1.0, 0.9, 0.1, 1.0)); },
                 ProjKind::FakeItemBox => if let Some(m) = &self.crate_model { m.draw_at(p.pos + vec3(0.0, 0.2, 0.0), heading, 2.0, WHITE); } else { draw_box(p.pos + vec3(0.0, 1.4, 0.0), vec3(1.4, 1.4, 1.4), self.item_tex.clone(), Color::new(1.0, 0.8, 0.2, 1.0)); },
                 ProjKind::Shell => if let Some(m) = &self.shell_model { m.draw_at(p.pos + vec3(0.0, 0.15, 0.0), heading, 1.4, WHITE); } else { draw_sphere(p.pos + vec3(0.0, 0.5, 0.0), p.radius * 0.6, None, Color::new(0.1, 0.8, 0.2, 1.0)); },
-                ProjKind::RedShell => draw_sphere(p.pos + vec3(0.0, 0.5, 0.0), p.radius * 0.6, None, Color::new(0.9, 0.1, 0.1, 1.0)),
-                ProjKind::BlueShell => draw_sphere(p.pos + vec3(0.0, 0.5, 0.0), p.radius * 0.6, None, Color::new(0.1, 0.3, 1.0, 1.0)),
+                ProjKind::RedShell => if let Some(m) = &self.redshell_model { m.draw_at(p.pos + vec3(0.0, 0.15, 0.0), heading, 1.4, WHITE); } else { draw_sphere(p.pos + vec3(0.0, 0.5, 0.0), p.radius * 0.6, None, Color::new(0.9, 0.1, 0.1, 1.0)); },
+                ProjKind::BlueShell => if let Some(m) = &self.blueshell_model { m.draw_at(p.pos + vec3(0.0, 0.15, 0.0), heading, 1.4, WHITE); } else { draw_sphere(p.pos + vec3(0.0, 0.5, 0.0), p.radius * 0.6, None, Color::new(0.1, 0.3, 1.0, 1.0)); },
             }
+        }
+        for f in &self.item_fx {
+            let model = match f.kind { ItemType::Star => &self.star_model, ItemType::Lightning => &self.lightning_model, ItemType::Boo => &self.boo_model, _ => &None };
+            if let Some(m) = model { let alpha = (1.0 - f.age / 1.2).clamp(0.0, 1.0); m.draw_at(f.pos, f.heading + self.elapsed * 1.5, 1.6, Color::new(1.0, 1.0, 1.0, alpha)); }
         }
         // start/finish line banner + lakitu omitted
         set_default_camera();
@@ -651,6 +677,9 @@ impl Game {
         for p in &self.scenery {
             if let Some(Some(m)) = self.prop_models.get(p.kind) { m.draw_at(p.pos, p.heading, p.scale, WHITE); }
         }
+        for h in &self.hazards {
+            if let Some(Some(m)) = self.hazard_models.get(h.kind) { m.draw_at(h.pos, h.heading, h.scale, WHITE); }
+        }
     }
     fn draw_start_gate(&self) {
         let p = self.data.points[0];
@@ -665,7 +694,7 @@ impl Game {
         let alpha = if k.model.is_ghost() { GHOST_ALPHA } else { 1.0 };
         if k.kart_id == 0 {
             if let Some(m) = &self.kart_model {
-                m.draw_at(k.pos, k.heading, k.body_scale * k.size_scale, Color::new(1.0, 1.0, 1.0, alpha));
+                m.draw_animated(k.pos, k.heading, k.body_scale * k.size_scale, Color::new(1.0, 1.0, 1.0, alpha), k.wheel_spin, k.steer_input * 0.5);
                 return;
             }
         }
@@ -1158,10 +1187,9 @@ async fn run_model_viewer(path: &str) {
         Ok(m) => m,
         Err(e) => { logging::error(format!("model viewer: {e}")); return; }
     };
-    let mut lo = vec3(f32::INFINITY, f32::INFINITY, f32::INFINITY); let mut hi = vec3(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
-    for v in &model.mesh.vertices { lo = lo.min(v.position); hi = hi.max(v.position); }
+    let (lo, hi) = model.bounds();
     let size = (hi - lo).length().max(0.5);
-    logging::info(format!("model viewer: {} vertices {} indices {} bounds {:?}..{:?}", model.path, model.mesh.vertices.len(), model.mesh.indices.len(), lo, hi));
+    logging::info(format!("model viewer: {} vertices {} indices {} parts {} bounds {:?}..{:?}", model.path, model.vertex_count(), model.index_count(), model.parts.len(), lo, hi));
     loop {
         if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Q) { break; }
         let t = get_time() as f32;

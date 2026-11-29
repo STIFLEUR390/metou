@@ -56,7 +56,7 @@ Keep new gameplay randomness on these stateful generators; never use `macroquad:
 | Path | Purpose |
 | --- | --- |
 | `src/` | Game code: `main.rs` (loop/state machine), `menu.rs`, `input.rs`, `save.rs`, `records.rs`, `model.rs`, `logging.rs`, `ui.rs`, plus the six simulation modules and `lib.rs` for tests/benches. |
-| `assets/` | Runtime textures/audio plus `models/` (GLB + Blender source + concept reference). Missing textures fail silently (`.ok()`); a missing GLB falls back to the box kart. |
+| `assets/` | Runtime textures/audio plus `models/` (GLB + Blender source + concept reference). Missing textures fail silently (`.ok()`); a missing GLB falls back to the box kart. `tests/assets.rs` enforces geometry, scale and orientation for every shipped GLB. |
 | `tools/blender/` | Reproducible `build_*.py` scripts; run through Blender MCP or `blender --background --python`. |
 | `shots/` | Committed visual/behavior evidence: `now.png` (screenshot), `selftest.json` (self-test contract). |
 | `target/` | Cargo output. **Ignored by git**; never commit build artifacts. |

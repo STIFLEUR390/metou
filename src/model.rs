@@ -1,10 +1,16 @@
 // Minimal glTF/GLB mesh loader for macroquad. Static meshes only; materials become vertex colours.
+// One part per glTF node so named nodes (Wheel_*) can spin and steer at draw time.
 use gltf::{mesh::Mode, Gltf};
 use macroquad::prelude::*;
 use std::path::Path;
 
-pub struct Model {
+pub struct ModelPart {
+    pub name: String,
     pub mesh: Mesh,
+    pub pivot: Vec3,
+}
+pub struct Model {
+    pub parts: Vec<ModelPart>,
     pub path: String,
 }
 
@@ -14,39 +20,68 @@ impl Model {
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let gltf = Gltf::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         let blob = gltf.blob.as_deref();
-        let mut vertices = Vec::new();
-        let mut indices = Vec::new();
+        let mut parts = Vec::new();
         for scene in gltf.scenes() {
-            for node in scene.nodes() { visit_node(&node, Mat4::IDENTITY, blob, &mut vertices, &mut indices)?; }
+            for node in scene.nodes() { visit_node(&node, Mat4::IDENTITY, blob, &mut parts)?; }
         }
-        if vertices.is_empty() { return Err(format!("{}: no triangle geometry", path.display())); }
-        Ok(Model { mesh: Mesh { vertices, indices, texture: None }, path: path.display().to_string() })
+        if parts.is_empty() { return Err(format!("{}: no triangle geometry", path.display())); }
+        Ok(Model { parts, path: path.display().to_string() })
+    }
+
+    pub fn vertex_count(&self) -> usize { self.parts.iter().map(|p| p.mesh.vertices.len()).sum() }
+    pub fn index_count(&self) -> usize { self.parts.iter().map(|p| p.mesh.indices.len()).sum() }
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        let mut lo = vec3(f32::INFINITY, f32::INFINITY, f32::INFINITY); let mut hi = vec3(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+        for p in &self.parts { for v in &p.mesh.vertices { lo = lo.min(v.position); hi = hi.max(v.position); } }
+        (lo, hi)
     }
 
     /// Draw the model in world space. The model is expected to face -Z at heading 0.
-    pub fn draw_at(&self, pos: Vec3, heading: f32, scale: f32, tint: Color) {
+    pub fn draw_at(&self, pos: Vec3, heading: f32, scale: f32, tint: Color) { self.draw_animated(pos, heading, scale, tint, 0.0, 0.0); }
+
+    /// Same as `draw_at`, with wheel spin (radians) and front-wheel steer (radians).
+    pub fn draw_animated(&self, pos: Vec3, heading: f32, scale: f32, tint: Color, spin: f32, steer: f32) {
         let (sin, cos) = heading.sin_cos();
-        let mut vertices = Vec::with_capacity(self.mesh.vertices.len());
-        for v in &self.mesh.vertices {
-            let p = v.position * scale;
-            let n = v.normal;
-            let nv = Vec3::new(n.x * cos + n.z * sin, n.y, -n.x * sin + n.z * cos);
-            vertices.push(Vertex {
-                position: vec3(pos.x + p.x * cos + p.z * sin, pos.y + p.y, pos.z - p.x * sin + p.z * cos),
-                uv: v.uv,
-                color: { let c = Color::from_rgba(v.color[0], v.color[1], v.color[2], v.color[3]); Color::new(c.r * tint.r, c.g * tint.g, c.b * tint.b, c.a * tint.a).into() },
-                normal: vec4(nv.x, nv.y, nv.z, 0.0),
-            });
+        let (ws, wc) = spin.sin_cos();
+        let (ss, sc) = steer.sin_cos();
+        for part in &self.parts {
+            let wheel = part.name.starts_with("Wheel_"); let front = part.name.starts_with("Wheel_F");
+            let mut vertices = Vec::with_capacity(part.mesh.vertices.len());
+            for v in &part.mesh.vertices {
+                let (mut p, mut n) = (v.position, vec3(v.normal.x, v.normal.y, v.normal.z));
+                if wheel {
+                    let r = p - part.pivot;
+                    // Roll around the local X axis, then steer front hubs around Y.
+                    let mut r = vec3(r.x, r.y * wc - r.z * ws, r.y * ws + r.z * wc);
+                    n = vec3(n.x, n.y * wc - n.z * ws, n.y * ws + n.z * wc);
+                    if front {
+                        let x = r.x * sc + r.z * ss;
+                        r = vec3(x, r.y, -r.x * ss + r.z * sc);
+                        n = vec3(n.x * sc + n.z * ss, n.y, -n.x * ss + n.z * sc);
+                    }
+                    p = part.pivot + r;
+                }
+                let q = p * scale;
+                let nv = Vec3::new(n.x * cos + n.z * sin, n.y, -n.x * sin + n.z * cos);
+                vertices.push(Vertex {
+                    position: vec3(pos.x + q.x * cos + q.z * sin, pos.y + q.y, pos.z - q.x * sin + q.z * cos),
+                    uv: v.uv,
+                    color: { let c = Color::from_rgba(v.color[0], v.color[1], v.color[2], v.color[3]); Color::new(c.r * tint.r, c.g * tint.g, c.b * tint.b, c.a * tint.a).into() },
+                    normal: vec4(nv.x, nv.y, nv.z, 0.0),
+                });
+            }
+            let mesh = Mesh { vertices, indices: part.mesh.indices.clone(), texture: None };
+            draw_mesh(&mesh);
         }
-        let mesh = Mesh { vertices, indices: self.mesh.indices.clone(), texture: None };
-        draw_mesh(&mesh);
     }
 }
 
-fn visit_node(node: &gltf::Node<'_>, parent: Mat4, blob: Option<&[u8]>, vertices: &mut Vec<Vertex>, indices: &mut Vec<u16>) -> Result<(), String> {
+fn visit_node(node: &gltf::Node<'_>, parent: Mat4, blob: Option<&[u8]>, parts: &mut Vec<ModelPart>) -> Result<(), String> {
     let local = local_matrix(node);
     let world = parent * local;
     let normal_mat = Mat3::from_mat4(world).inverse().transpose();
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
     if let Some(mesh) = node.mesh() {
         for primitive in mesh.primitives() {
             if primitive.mode() != Mode::Triangles { continue; }
@@ -74,7 +109,10 @@ fn visit_node(node: &gltf::Node<'_>, parent: Mat4, blob: Option<&[u8]>, vertices
             }
         }
     }
-    for child in node.children() { visit_node(&child, world, blob, vertices, indices)?; }
+    if !vertices.is_empty() {
+        parts.push(ModelPart { name: node.name().unwrap_or("part").to_string(), mesh: Mesh { vertices, indices, texture: None }, pivot: world.transform_point3(Vec3::ZERO) });
+    }
+    for child in node.children() { visit_node(&child, world, blob, parts)?; }
     Ok(())
 }
 
