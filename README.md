@@ -71,8 +71,10 @@ Online are visible but locked until their epics land.
 
 ## Build and run
 
-Requirements: a recent stable Rust toolchain (tested with 1.100) and a display server with
-OpenGL. There is no engine to install — macroquad is a normal Cargo dependency.
+Requirements: a recent stable Rust toolchain (tested with 1.100), a display server with
+OpenGL and the ALSA development files that macroquad's audio backend links against
+(`alsa-lib-devel` on Fedora, `libasound2-dev` on Debian/Ubuntu). There is no engine to install —
+macroquad is a normal Cargo dependency.
 
 ```bash
 cargo run                    # title screen, 1280x720 resizable window

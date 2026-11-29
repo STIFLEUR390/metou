@@ -64,7 +64,7 @@ Keep new gameplay randomness on these stateful generators; never use `macroquad:
 ## Development Commands
 
 ```bash
-cargo check                                  # baseline: 0 errors, 35 warnings (mostly dead code)
+cargo check                                  # baseline: 0 errors, 0 warnings
 cargo test                                   # unit tests (save/track/kart/items/ranking)
 cargo clippy --all-targets                   # warnings are allowed; CI runs this
 cargo bench --no-run                         # compile the criterion bench
@@ -140,8 +140,9 @@ rank-outs/retries and shows the cup table; grid carry-over (`order`) and trophy 
 - **Git hygiene**: the public history contains source, assets, `shots/` and docs only. `.gitignore` excludes
   `/target/`, `/tools/gdre*` and `/original.pck`. Never run `git add -A` / `git add .`; stage explicit paths,
   and never commit build artifacts or reference binaries.
-- **Warning baseline is 35** (dead code, unused ported fields). A change should not add new warnings; `cargo check`
-  must stay at 0 errors.
+- **Warning baseline is 0.** `dead_code` is allowed at both crate roots because ported API and parity constants
+  (`items.rs` lock ranges, `kart.rs` pitch helpers, `RaceStart` fields) are kept ahead of their mechanics; delete an
+  item if it stops being part of the port. `cargo check` must stay at 0 errors and 0 warnings.
 - **Runtime assets are resolved relative to the process CWD**, so run from the repo root (`cargo run` does this).
 
 ## Task Tracking (Kaneo)

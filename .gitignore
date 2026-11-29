@@ -3,3 +3,6 @@
 /tools/gdre.zip
 /original.pck
 .DS_Store
+
+# Blender backup files
+*.blend1

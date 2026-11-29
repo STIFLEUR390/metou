@@ -1,3 +1,4 @@
+#![allow(dead_code)] // ported API and parity constants are kept ahead of their mechanics
 // Metou — arcade kart racer in Rust + macroquad. Started as a port of GoKart-0.0.2 (Godot 4.7.2).
 // Kart physics + tracks + items + AI + procedural sound; new Metou mechanics live alongside the port.
 mod track; mod tracks; mod kart; mod items; mod audio;
